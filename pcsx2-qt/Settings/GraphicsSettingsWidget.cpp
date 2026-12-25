@@ -6,6 +6,11 @@
 #include "SettingWidgetBinder.h"
 #include "SettingsWindow.h"
 #include <QtWidgets/QMessageBox>
+#include <QtWidgets/QCheckBox>
+#include <QtWidgets/QGridLayout>
+#include <QtWidgets/QGroupBox>
+#include <QtWidgets/QLabel>
+#include <QtCore/QSignalBlocker>
 
 #include "pcsx2/Host.h"
 #include "pcsx2/Patch.h"
@@ -64,12 +69,23 @@ GraphicsSettingsWidget::GraphicsSettingsWidget(SettingsWindow* settings_dialog, 
 	m_display_tab = setupTab(m_display, tr("Display"));
 	m_hardware_rendering_tab = setupTab(m_hw, tr("Rendering"));
 	m_software_rendering_tab = setupTab(m_sw, tr("Rendering"));
+	m_stereoscopy_tab = setupTab(m_stereo, tr("Stereoscopy"));
+	// Show stereoscopy descriptions in the help panel instead of popup tooltips (AI-assisted).
+	for (QCheckBox* check : m_stereoscopy_tab->findChildren<QCheckBox*>())
+	{
+		if (!check->toolTip().isEmpty())
+		{
+			dialog()->registerWidgetHelp(check, check->text(), tr("Unchecked"), check->toolTip().toHtmlEscaped());
+			check->setToolTip(QString());
+		}
+	}
 	m_hardware_fixes_tab = setupTab(m_fixes, tr("Hardware Fixes"));
 	m_upscaling_fixes_tab = setupTab(m_upscaling, tr("Upscaling Fixes"));
 	m_texture_replacement_tab = setupTab(m_texture, tr("Texture Replacement"));
 	setupTab(m_post, tr("Post-Processing"));
 	setupTab(m_capture, tr("Media Capture"));
 	m_advanced_tab = setupTab(m_advanced, tr("Advanced"));
+	setCurrentTab(m_stereoscopy_tab);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Display Settings
@@ -117,11 +133,342 @@ GraphicsSettingsWidget::GraphicsSettingsWidget(SettingsWindow* settings_dialog, 
 	SettingWidgetBinder::BindWidgetToIntSetting(
 		sif, m_hw.blending, "EmuCore/GS", "accurate_blending_unit", static_cast<int>(AccBlendLevel::Basic));
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_hw.enableHWFixes, "EmuCore/GS", "UserHacks", false);
+	// Stereoscopy settings (AI-assisted).
+	{
+		auto* group = m_stereo.stereoPackedGroup;
+		group->setObjectName(QStringLiteral("stereoPackedRenderer"));
+		auto* grid = m_stereo.stereoPackedLayout;
+		struct Option { const char* key; const char* label; const char* help; bool value; };
+		const Option options[] = {
+			{"StereoPackedEnable", QT_TR_NOOP("Enable improved packed renderer (recommended)"), QT_TR_NOOP("Keep both eyes in one texture, automatically preserving each eye through sampling, uploads, copies, resizing, and readback. Uncheck to use the original stereo path."), true},
+			{"StereoPackedIntegerReads", QT_TR_NOOP("Remap integer / depth / region reads (recommended)"), QT_TR_NOOP("Resolve raw texture, depth, and region reads into the matching eye. Breaks shadows in King Kong. Requires the improved packed renderer."), true},
+			{"StereoPackedMonoFullscreen", QT_TR_NOOP("Keep overlays at screen depth (recommended)"), QT_TR_NOOP("Suppress geometry disparity for full-coverage screen sprites, including layers that retain depth testing. Sometimes breaks the depth of flat sprites. Requires the improved packed renderer."), true},
+			{"StereoPackedEffectDepthFix", QT_TR_NOOP("Fix framebuffer effect depth"), QT_TR_NOOP("Keep framebuffer-image effects at screen depth while preserving world depth for fixed-UV and varying-Q meshes. Breaks several polygons in Need for Speed: Most Wanted, car lights in Need for Speed: Carbon, and the sword trail in Devil May Cry 3. Fixes smoke glow in GTA, places reflections at the correct depth in Onimusha and God of War, and fixes water in Shadow of the Colossus. Enable per game as needed. Requires the improved packed renderer."), false},
+		};
+		int i = 0;
+		for (const Option& option : options)
+		{
+			auto* check = new QCheckBox(tr(option.label), group);
+			check->setObjectName(QString::fromUtf8(option.key));
+			dialog()->registerWidgetHelp(check, tr(option.label), option.value ? tr("Checked") : tr("Unchecked"), tr(option.help));
+			SettingWidgetBinder::BindWidgetToBoolSetting(sif, check, "EmuCore/GS", option.key, option.value);
+			connect(check, &QCheckBox::checkStateChanged, this, &GraphicsSettingsWidget::updatePackedStereoOptions);
+			if (check->objectName() == QStringLiteral("StereoPackedEnable"))
+				connect(check, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state) {
+					if (state != Qt::Checked)
+						return;
+					const int offset = dialog()->isPerGameSettings() ? 1 : 0;
+					m_stereo.stereoFeedbackLoopFix->setCurrentIndex(offset);
+					m_stereo.stereoSbsRemapFix->setCurrentIndex(3 + offset);
+				});
+			grid->addWidget(check, i, 0);
+			i++;
+		}
+
+		m_packed_stereo_group = group;
+	}
+	SettingWidgetBinder::BindWidgetToEnumSetting(sif, m_stereo.stereoscopicMode, "EmuCore/GS", "StereoMode",
+		Pcsx2Config::GSOptions::StereoModeNames, GSStereoMode::HalfSideBySide);
+	SettingWidgetBinder::BindWidgetToEnumSetting(sif, m_stereo.stereoDominantEye, "EmuCore/GS", "StereoDominantEye",
+		Pcsx2Config::GSOptions::StereoDominantEyeNames, GSStereoDominantEye::None);
+	SettingWidgetBinder::BindWidgetToEnumSetting(sif, m_stereo.stereoDebugAction, "EmuCore/GS", "StereoDebugAction",
+		Pcsx2Config::GSOptions::StereoDebugActionNames, GSStereoDebugAction::None);
+	connect(m_stereo.stereoDebugAction, &QComboBox::currentIndexChanged, this, &GraphicsSettingsWidget::onStereoscopicModeChanged);
+	SettingWidgetBinder::BindWidgetToFloatSetting(sif, m_stereo.stereoSeparation, "EmuCore/GS", "StereoSeparation", 20.0f);
+	SettingWidgetBinder::BindWidgetToFloatSetting(sif, m_stereo.stereoConvergence, "EmuCore/GS", "StereoConvergence", 20.0f);
+	if (sif)
+	{
+		// The generic QLineEdit binder disables per-game strings. Empty text restores inheritance. (AI-assisted)
+		const std::string global_values = Host::GetBaseStringSettingValue("EmuCore/GS", "StereoConvergenceCycleValues", "10, 20, 30, 60, 120");
+		// Native placeholder display needs proper testing on Windows and Linux. (AI-assisted)
+		m_stereo.stereoConvergenceCycleValues->setPlaceholderText(tr("Use Global Setting [%1]").arg(QString::fromStdString(global_values)));
+		m_stereo.stereoConvergenceCycleValues->setText(QString::fromStdString(sif->GetStringValue("EmuCore/GS", "StereoConvergenceCycleValues")));
+		connect(m_stereo.stereoConvergenceCycleValues, &QLineEdit::textChanged, this, [this](const QString& text) {
+			const QByteArray value = text.toUtf8();
+			dialog()->setStringSettingValue("EmuCore/GS", "StereoConvergenceCycleValues",
+				text.isEmpty() ? std::nullopt : std::make_optional(value.constData()));
+		});
+	}
+	else
+	{
+		SettingWidgetBinder::BindWidgetToStringSetting(sif, m_stereo.stereoConvergenceCycleValues,
+			"EmuCore/GS", "StereoConvergenceCycleValues", "10, 20, 30, 60, 120");
+	}
+	dialog()->registerWidgetHelp(m_stereo.stereoConvergenceCycleValues, tr("Convergence Cycle"), tr("10, 20, 30, 60, 120"),
+		tr("Comma-separated convergence values from 0 to 1000. Invalid entries and duplicates are skipped. Clear the per-game field to use the global setting."));
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoProjectionDepth, "EmuCore/GS", "StereoProjectionDepth", false);
+	dialog()->registerWidgetHelp(m_stereo.stereoProjectionDepth, tr("Projection-aware stereo depth"), tr("Unchecked"),
+		tr("Automatically correct stereo depth for backgrounds and weapons rendered with a different projection. Learns from recent frames and preserves the game's depth tests. Experimental: may misidentify passes in some games. Enable per game as needed."));
+	auto bind_depth_slider = [](QSlider* slider, QDoubleSpinBox* spin) {
+		slider->setValue(qRound(spin->value() * 10.0));
+		connect(slider, &QSlider::valueChanged, spin, [spin](int value) { spin->setValue(value / 10.0); });
+		connect(spin, &QDoubleSpinBox::valueChanged, slider, [slider](double value) {
+			const QSignalBlocker blocker(slider);
+			slider->setValue(qRound(value * 10.0));
+		});
+		// Binder resets block valueChanged; also refresh the slider after its reset menu closes.
+		connect(spin, &QDoubleSpinBox::customContextMenuRequested, slider, [slider, spin]() {
+			const QSignalBlocker blocker(slider);
+			slider->setValue(qRound(spin->value() * 10.0));
+		});
+	};
+	bind_depth_slider(m_stereo.stereoSeparationSlider, m_stereo.stereoSeparation);
+	bind_depth_slider(m_stereo.stereoConvergenceSlider, m_stereo.stereoConvergence);
+
+	SettingWidgetBinder::BindWidgetToNormalizedSetting(sif, m_stereo.stereoUiDepth, "EmuCore/GS", "StereoUiDepth", 1.0f, 0.0f);
+	SettingWidgetBinder::BindWidgetToNormalizedSetting(sif, m_stereo.stereoUiSecondLayerDepth, "EmuCore/GS", "StereoUiSecondLayerDepth", 1.0f, 0.0f);
+	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_stereo.stereoSbsRemapFix, "EmuCore/GS", "StereoSbsRemapFix", 3);
+	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_stereo.stereoFeedbackLoopFix, "EmuCore/GS", "StereoFeedbackLoopFix", 0);
+	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_stereo.stereoUiDetectMode, "EmuCore/GS", "StereoUiDetectMode", 2);
+	SettingWidgetBinder::BindWidgetToIntSetting(sif, m_stereo.stereoUiDetectThreshold, "EmuCore/GS", "StereoUiDetectThreshold", 80);
+	connect(m_stereo.stereoUiDepth, &QSlider::valueChanged, this, &GraphicsSettingsWidget::onUiDepthChanged);
+	connect(m_stereo.stereoUiSecondLayerDepth, &QSlider::valueChanged, this, &GraphicsSettingsWidget::onUiSecondLayerDepthChanged);
+	connect(m_stereo.stereoUiDetectThreshold, &QSlider::valueChanged, this, &GraphicsSettingsWidget::onUiDetectThresholdChanged);
+	// Per-game resets block valueChanged while restoring the inherited value. (AI-assisted)
+	connect(m_stereo.stereoUiDepth, &QSlider::customContextMenuRequested, this, &GraphicsSettingsWidget::onUiDepthChanged);
+	connect(m_stereo.stereoUiSecondLayerDepth, &QSlider::customContextMenuRequested, this, &GraphicsSettingsWidget::onUiSecondLayerDepthChanged);
+	connect(m_stereo.stereoUiDetectThreshold, &QSlider::customContextMenuRequested, this, &GraphicsSettingsWidget::onUiDetectThresholdChanged);
+	onUiDepthChanged();
+	onUiSecondLayerDepthChanged();
+	onUiDetectThresholdChanged();
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoSwapEyes, "EmuCore/GS", "StereoSwapEyes", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoDisableCorrectSbsFramebufferSize, "EmuCore/GS", "StereoDisableCorrectSbsFramebufferSize", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireTextureDisplayBuffer2, "EmuCore/GS", "StereoRequireTextureDisplayBuffer2", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectTextureDisplayBuffer2, "EmuCore/GS", "StereoRejectTextureDisplayBuffer2", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequirePrimTme, "EmuCore/GS", "StereoRequirePrimTme", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectPrimTme, "EmuCore/GS", "StereoRejectPrimTme", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequirePrimFst, "EmuCore/GS", "StereoRequirePrimFst", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectPrimFst, "EmuCore/GS", "StereoRejectPrimFst", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequirePrimAbe, "EmuCore/GS", "StereoRequirePrimAbe", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectPrimAbe, "EmuCore/GS", "StereoRejectPrimAbe", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequirePrimFge, "EmuCore/GS", "StereoRequirePrimFge", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectPrimFge, "EmuCore/GS", "StereoRejectPrimFge", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequirePrimIip, "EmuCore/GS", "StereoRequirePrimIip", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectPrimIip, "EmuCore/GS", "StereoRejectPrimIip", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequirePrimAa1, "EmuCore/GS", "StereoRequirePrimAa1", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectPrimAa1, "EmuCore/GS", "StereoRejectPrimAa1", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequirePrimCtxt, "EmuCore/GS", "StereoRequirePrimCtxt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectPrimCtxt, "EmuCore/GS", "StereoRejectPrimCtxt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequirePrimFix, "EmuCore/GS", "StereoRequirePrimFix", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectPrimFix, "EmuCore/GS", "StereoRejectPrimFix", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectNonPositiveZ, "EmuCore/GS", "StereoRejectNonPositiveZ", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectSmallZRange, "EmuCore/GS", "StereoRejectSmallZRange", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectSpriteBlit, "EmuCore/GS", "StereoRejectSpriteBlit", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectConstantColor, "EmuCore/GS", "StereoRejectConstantColor", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectScalingDraw, "EmuCore/GS", "StereoRejectScalingDraw", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectSbsInput, "EmuCore/GS", "StereoRejectSbsInput", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectTabInput, "EmuCore/GS", "StereoRejectTabInput", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireDisplayBuffer1, "EmuCore/GS", "StereoRequireDisplayBuffer1", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireDisplayBuffer2, "EmuCore/GS", "StereoRequireDisplayBuffer2", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoFixStencilShadows1, "EmuCore/GS", "StereoFixStencilShadows1", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoFixStencilShadows2, "EmuCore/GS", "StereoFixStencilShadows2", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoFixStencilShadows3, "EmuCore/GS", "StereoFixStencilShadows3", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoFixStencilShadows4, "EmuCore/GS", "StereoFixStencilShadows4", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequirePerspectiveUV, "EmuCore/GS", "StereoRequirePerspectiveUV", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireZVaries, "EmuCore/GS", "StereoRequireZVaries", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireDepthActive, "EmuCore/GS", "StereoRequireDepthActive", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectSprites, "EmuCore/GS", "StereoRejectSprites", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUiDetectSkyDepth, "EmuCore/GS", "StereoUiDetectSkyDepth", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUiDetectFst, "EmuCore/GS", "StereoUiDetectFst", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUiDetectFullscreenDrawArea, "EmuCore/GS", "StereoUiDetectFullscreenDrawArea", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUiDetectFullscreenSprite, "EmuCore/GS", "StereoUiDetectFullscreenSprite", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUiSecondLayerSelector1, "EmuCore/GS", "StereoUiSecondLayerSelector1", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUiSecondLayerSelector2, "EmuCore/GS", "StereoUiSecondLayerSelector2", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUiSecondLayerSelector3, "EmuCore/GS", "StereoUiSecondLayerSelector3", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUiSecondLayerSelector4, "EmuCore/GS", "StereoUiSecondLayerSelector4", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUiSecondLayerSelector5, "EmuCore/GS", "StereoUiSecondLayerSelector5", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoCloseDepthFix, "EmuCore/GS", "StereoCloseDepthFix", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoSkyFix, "EmuCore/GS", "StereoSkyFix", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireTextureMapping, "EmuCore/GS", "StereoRequireTextureMapping", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireAlphaBlend, "EmuCore/GS", "StereoRequireAlphaBlend", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireAlphaTest, "EmuCore/GS", "StereoRequireAlphaTest", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireUvVaries, "EmuCore/GS", "StereoRequireUvVaries", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireColorVaries, "EmuCore/GS", "StereoRequireColorVaries", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireFog, "EmuCore/GS", "StereoRequireFog", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireDate, "EmuCore/GS", "StereoStencilRequireDate", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireDatm, "EmuCore/GS", "StereoStencilRequireDatm", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireAfailZbOnly, "EmuCore/GS", "StereoStencilRequireAfailZbOnly", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireAfailNotKeep, "EmuCore/GS", "StereoStencilRequireAfailNotKeep", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireZWrite, "EmuCore/GS", "StereoStencilRequireZWrite", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireZTest, "EmuCore/GS", "StereoStencilRequireZTest", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireZTestGequal, "EmuCore/GS", "StereoStencilRequireZTestGequal", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireFbMask, "EmuCore/GS", "StereoStencilRequireFbMask", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireFbMaskFull, "EmuCore/GS", "StereoStencilRequireFbMaskFull", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoStencilRequireTexIsFb, "EmuCore/GS", "StereoStencilRequireTexIsFb", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFullscreenDraw, "EmuCore/GS", "StereoRejectFullscreenDraw", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFullscreenScissor, "EmuCore/GS", "StereoRejectFullscreenScissor", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFullCover, "EmuCore/GS", "StereoRejectFullCover", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectSpriteNoGaps, "EmuCore/GS", "StereoRejectSpriteNoGaps", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectTexIsFb, "EmuCore/GS", "StereoRejectTexIsFb", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFeedbackLoop, "EmuCore/GS", "StereoRejectFeedbackLoop", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireFeedbackLoopAny, "EmuCore/GS", "StereoRequireFeedbackLoopAny", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFeedbackLoopAny, "EmuCore/GS", "StereoRejectFeedbackLoopAny", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireFeedbackLoopShader, "EmuCore/GS", "StereoRequireFeedbackLoopShader", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFeedbackLoopShader, "EmuCore/GS", "StereoRejectFeedbackLoopShader", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireFeedbackLoopDrawUsesTarget, "EmuCore/GS", "StereoRequireFeedbackLoopDrawUsesTarget", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFeedbackLoopDrawUsesTarget, "EmuCore/GS", "StereoRejectFeedbackLoopDrawUsesTarget", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireFeedbackLoopTexIsRt, "EmuCore/GS", "StereoRequireFeedbackLoopTexIsRt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFeedbackLoopTexIsRt, "EmuCore/GS", "StereoRejectFeedbackLoopTexIsRt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireFeedbackLoopSourceFromTarget, "EmuCore/GS", "StereoRequireFeedbackLoopSourceFromTarget", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFeedbackLoopSourceFromTarget, "EmuCore/GS", "StereoRejectFeedbackLoopSourceFromTarget", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireFeedbackLoopInTargetDraw, "EmuCore/GS", "StereoRequireFeedbackLoopInTargetDraw", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFeedbackLoopInTargetDraw, "EmuCore/GS", "StereoRejectFeedbackLoopInTargetDraw", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireFeedbackLoopTempZ, "EmuCore/GS", "StereoRequireFeedbackLoopTempZ", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFeedbackLoopTempZ, "EmuCore/GS", "StereoRejectFeedbackLoopTempZ", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireFeedbackLoopOverlapDrawRange, "EmuCore/GS", "StereoRequireFeedbackLoopOverlapDrawRange", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFeedbackLoopOverlapDrawRange, "EmuCore/GS", "StereoRejectFeedbackLoopOverlapDrawRange", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoFeedbackLoopDisableStereo, "EmuCore/GS", "StereoFeedbackLoopDisableStereo", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoFeedbackLoopSourceFromTargetOnly, "EmuCore/GS", "StereoFeedbackLoopSourceFromTargetOnly", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoSbsRemapMono, "EmuCore/GS", "StereoSbsRemapMono", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectRtaCorrection, "EmuCore/GS", "StereoRejectRtaCorrection", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectRtaSourceCorrection, "EmuCore/GS", "StereoUniversalRejectRtaSourceCorrection", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectColclipHw, "EmuCore/GS", "StereoUniversalRejectColclipHw", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectColclip, "EmuCore/GS", "StereoUniversalRejectColclip", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectBlendMix, "EmuCore/GS", "StereoUniversalRejectBlendMix", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectPabe, "EmuCore/GS", "StereoUniversalRejectPabe", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectFbMask, "EmuCore/GS", "StereoUniversalRejectFbMask", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectTexIsFb, "EmuCore/GS", "StereoUniversalRejectTexIsFb", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectNoColor, "EmuCore/GS", "StereoUniversalRejectNoColor", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectNoColor1, "EmuCore/GS", "StereoUniversalRejectNoColor1", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectAemFmt, "EmuCore/GS", "StereoUniversalRejectAemFmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectPalFmt, "EmuCore/GS", "StereoUniversalRejectPalFmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectDstFmt, "EmuCore/GS", "StereoUniversalRejectDstFmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectDepthFmt, "EmuCore/GS", "StereoUniversalRejectDepthFmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectAem, "EmuCore/GS", "StereoUniversalRejectAem", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectFba, "EmuCore/GS", "StereoUniversalRejectFba", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectFog, "EmuCore/GS", "StereoUniversalRejectFog", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectIip, "EmuCore/GS", "StereoUniversalRejectIip", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectDate, "EmuCore/GS", "StereoUniversalRejectDate", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectAtst, "EmuCore/GS", "StereoUniversalRejectAtst", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectAfail, "EmuCore/GS", "StereoUniversalRejectAfail", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectFst, "EmuCore/GS", "StereoUniversalRejectFst", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectTfx, "EmuCore/GS", "StereoUniversalRejectTfx", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectTcc, "EmuCore/GS", "StereoUniversalRejectTcc", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectWms, "EmuCore/GS", "StereoUniversalRejectWms", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectWmt, "EmuCore/GS", "StereoUniversalRejectWmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectAdjs, "EmuCore/GS", "StereoUniversalRejectAdjs", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectAdjt, "EmuCore/GS", "StereoUniversalRejectAdjt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectLtf, "EmuCore/GS", "StereoUniversalRejectLtf", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectShuffle, "EmuCore/GS", "StereoUniversalRejectShuffle", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectShuffleSame, "EmuCore/GS", "StereoUniversalRejectShuffleSame", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectReal16Src, "EmuCore/GS", "StereoUniversalRejectReal16Src", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectProcessBa, "EmuCore/GS", "StereoUniversalRejectProcessBa", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectProcessRg, "EmuCore/GS", "StereoUniversalRejectProcessRg", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectShuffleAcross, "EmuCore/GS", "StereoUniversalRejectShuffleAcross", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectWriteRg, "EmuCore/GS", "StereoUniversalRejectWriteRg", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectBlendA, "EmuCore/GS", "StereoUniversalRejectBlendA", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectBlendB, "EmuCore/GS", "StereoUniversalRejectBlendB", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectBlendC, "EmuCore/GS", "StereoUniversalRejectBlendC", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectBlendD, "EmuCore/GS", "StereoUniversalRejectBlendD", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectFixedOneA, "EmuCore/GS", "StereoUniversalRejectFixedOneA", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectBlendHw, "EmuCore/GS", "StereoUniversalRejectBlendHw", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectAMasked, "EmuCore/GS", "StereoUniversalRejectAMasked", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectRoundInv, "EmuCore/GS", "StereoUniversalRejectRoundInv", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectChannel, "EmuCore/GS", "StereoUniversalRejectChannel", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectChannelFb, "EmuCore/GS", "StereoUniversalRejectChannelFb", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectDither, "EmuCore/GS", "StereoUniversalRejectDither", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectDitherAdjust, "EmuCore/GS", "StereoUniversalRejectDitherAdjust", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectZClamp, "EmuCore/GS", "StereoUniversalRejectZClamp", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectZFloor, "EmuCore/GS", "StereoUniversalRejectZFloor", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectTCOffsetHack, "EmuCore/GS", "StereoUniversalRejectTCOffsetHack", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectUrbanChaosHle, "EmuCore/GS", "StereoUniversalRejectUrbanChaosHle", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectTalesOfAbyssHle, "EmuCore/GS", "StereoUniversalRejectTalesOfAbyssHle", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectAutomaticLod, "EmuCore/GS", "StereoUniversalRejectAutomaticLod", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectManualLod, "EmuCore/GS", "StereoUniversalRejectManualLod", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectPointSampler, "EmuCore/GS", "StereoUniversalRejectPointSampler", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectRegionRect, "EmuCore/GS", "StereoUniversalRejectRegionRect", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRejectScanmask, "EmuCore/GS", "StereoUniversalRejectScanmask", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRequireRtaCorrection, "EmuCore/GS", "StereoRequireRtaCorrection", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireRtaSourceCorrection, "EmuCore/GS", "StereoUniversalRequireRtaSourceCorrection", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireColclipHw, "EmuCore/GS", "StereoUniversalRequireColclipHw", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireColclip, "EmuCore/GS", "StereoUniversalRequireColclip", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireBlendMix, "EmuCore/GS", "StereoUniversalRequireBlendMix", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequirePabe, "EmuCore/GS", "StereoUniversalRequirePabe", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireFbMask, "EmuCore/GS", "StereoUniversalRequireFbMask", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireTexIsFb, "EmuCore/GS", "StereoUniversalRequireTexIsFb", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireNoColor, "EmuCore/GS", "StereoUniversalRequireNoColor", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireNoColor1, "EmuCore/GS", "StereoUniversalRequireNoColor1", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAemFmt, "EmuCore/GS", "StereoUniversalRequireAemFmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequirePalFmt, "EmuCore/GS", "StereoUniversalRequirePalFmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireDstFmt, "EmuCore/GS", "StereoUniversalRequireDstFmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireDepthFmt, "EmuCore/GS", "StereoUniversalRequireDepthFmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAem, "EmuCore/GS", "StereoUniversalRequireAem", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireFba, "EmuCore/GS", "StereoUniversalRequireFba", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireFog, "EmuCore/GS", "StereoUniversalRequireFog", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireIip, "EmuCore/GS", "StereoUniversalRequireIip", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireDate, "EmuCore/GS", "StereoUniversalRequireDate", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAtst, "EmuCore/GS", "StereoUniversalRequireAtst", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAfail, "EmuCore/GS", "StereoUniversalRequireAfail", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireFst, "EmuCore/GS", "StereoUniversalRequireFst", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireTfx, "EmuCore/GS", "StereoUniversalRequireTfx", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireTcc, "EmuCore/GS", "StereoUniversalRequireTcc", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireWms, "EmuCore/GS", "StereoUniversalRequireWms", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireWmt, "EmuCore/GS", "StereoUniversalRequireWmt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAdjs, "EmuCore/GS", "StereoUniversalRequireAdjs", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAdjt, "EmuCore/GS", "StereoUniversalRequireAdjt", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireLtf, "EmuCore/GS", "StereoUniversalRequireLtf", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireShuffle, "EmuCore/GS", "StereoUniversalRequireShuffle", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireShuffleSame, "EmuCore/GS", "StereoUniversalRequireShuffleSame", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireReal16Src, "EmuCore/GS", "StereoUniversalRequireReal16Src", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireProcessBa, "EmuCore/GS", "StereoUniversalRequireProcessBa", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireProcessRg, "EmuCore/GS", "StereoUniversalRequireProcessRg", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireShuffleAcross, "EmuCore/GS", "StereoUniversalRequireShuffleAcross", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireWriteRg, "EmuCore/GS", "StereoUniversalRequireWriteRg", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireBlendA, "EmuCore/GS", "StereoUniversalRequireBlendA", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireBlendB, "EmuCore/GS", "StereoUniversalRequireBlendB", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireBlendC, "EmuCore/GS", "StereoUniversalRequireBlendC", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireBlendD, "EmuCore/GS", "StereoUniversalRequireBlendD", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireFixedOneA, "EmuCore/GS", "StereoUniversalRequireFixedOneA", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireBlendHw, "EmuCore/GS", "StereoUniversalRequireBlendHw", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAMasked, "EmuCore/GS", "StereoUniversalRequireAMasked", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireRoundInv, "EmuCore/GS", "StereoUniversalRequireRoundInv", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireChannel, "EmuCore/GS", "StereoUniversalRequireChannel", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireChannelFb, "EmuCore/GS", "StereoUniversalRequireChannelFb", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireDither, "EmuCore/GS", "StereoUniversalRequireDither", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireDitherAdjust, "EmuCore/GS", "StereoUniversalRequireDitherAdjust", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireZClamp, "EmuCore/GS", "StereoUniversalRequireZClamp", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireZFloor, "EmuCore/GS", "StereoUniversalRequireZFloor", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireTCOffsetHack, "EmuCore/GS", "StereoUniversalRequireTCOffsetHack", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireUrbanChaosHle, "EmuCore/GS", "StereoUniversalRequireUrbanChaosHle", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireTalesOfAbyssHle, "EmuCore/GS", "StereoUniversalRequireTalesOfAbyssHle", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAutomaticLod, "EmuCore/GS", "StereoUniversalRequireAutomaticLod", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireManualLod, "EmuCore/GS", "StereoUniversalRequireManualLod", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequirePointSampler, "EmuCore/GS", "StereoUniversalRequirePointSampler", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireRegionRect, "EmuCore/GS", "StereoUniversalRequireRegionRect", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireScanmask, "EmuCore/GS", "StereoUniversalRequireScanmask", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAlphaBlend, "EmuCore/GS", "StereoUniversalRequireAlphaBlend", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAlphaTest, "EmuCore/GS", "StereoUniversalRequireAlphaTest", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireDatm, "EmuCore/GS", "StereoUniversalRequireDatm", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireZTest, "EmuCore/GS", "StereoUniversalRequireZTest", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireZWrite, "EmuCore/GS", "StereoUniversalRequireZWrite", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireZTestAlways, "EmuCore/GS", "StereoUniversalRequireZTestAlways", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireZTestNever, "EmuCore/GS", "StereoUniversalRequireZTestNever", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireAa1, "EmuCore/GS", "StereoUniversalRequireAa1", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireChannelShuffle, "EmuCore/GS", "StereoUniversalRequireChannelShuffle", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireTextureShuffle, "EmuCore/GS", "StereoUniversalRequireTextureShuffle", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireFullscreenShuffle, "EmuCore/GS", "StereoUniversalRequireFullscreenShuffle", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequirePoints, "EmuCore/GS", "StereoUniversalRequirePoints", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireLines, "EmuCore/GS", "StereoUniversalRequireLines", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireTriangles, "EmuCore/GS", "StereoUniversalRequireTriangles", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireSprites, "EmuCore/GS", "StereoUniversalRequireSprites", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireFixedQ, "EmuCore/GS", "StereoUniversalRequireFixedQ", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireFixedZ, "EmuCore/GS", "StereoUniversalRequireFixedZ", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoUniversalRequireConstantColor, "EmuCore/GS", "StereoUniversalRequireConstantColor", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectScanmask, "EmuCore/GS", "StereoRejectScanmask", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectRegionRect, "EmuCore/GS", "StereoRejectRegionRect", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFst, "EmuCore/GS", "StereoRejectFst", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectFixedQ, "EmuCore/GS", "StereoRejectFixedQ", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectZTestAlways, "EmuCore/GS", "StereoRejectZTestAlways", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_stereo.stereoRejectTfxDecal, "EmuCore/GS", "StereoRejectTfxDecal", false);
 	connect(m_hw.upscaleMultiplier, &QComboBox::currentIndexChanged, this,
 		&GraphicsSettingsWidget::onUpscaleMultiplierChanged);
 	connect(m_hw.trilinearFiltering, &QComboBox::currentIndexChanged, this,
 		&GraphicsSettingsWidget::onTrilinearFilteringChanged);
+	connect(m_stereo.stereoscopicMode, &QComboBox::currentIndexChanged, this, &GraphicsSettingsWidget::onStereoscopicModeChanged);
+	connect(m_stereo.stereoUiDetectMode, &QComboBox::currentIndexChanged, this, &GraphicsSettingsWidget::onStereoscopicModeChanged);
+	connect(m_stereo.stereoDisableCorrectSbsFramebufferSize, &QCheckBox::toggled, this, &GraphicsSettingsWidget::onStereoscopicModeChanged);
 	onTrilinearFilteringChanged();
+	onStereoscopicModeChanged();
 
 	//////////////////////////////////////////////////////////////////////////
 	// SW Settings
@@ -539,6 +886,84 @@ GraphicsSettingsWidget::GraphicsSettingsWidget(SettingsWindow* settings_dialog, 
 			tr("Control the accuracy level of the GS blending unit emulation.<br> "
 			   "The higher the setting, the more blending is emulated in the shader accurately, and the higher the speed penalty will be."));
 
+		dialog()->registerWidgetHelp(m_stereo.stereoDebugAction, tr("Debug Action"), tr("None"),
+			tr("Apply the selected action to draws matching any checked condition below. None disables all debug conditions while preserving their saved values."));
+		dialog()->registerWidgetHelp(m_stereo.stereoscopicMode, tr("Stereoscopic 3D Mode"), tr("Half SBS (Side-by-Side)"),
+			tr("Select side-by-side or top-and-bottom output. Half modes compress each eye into half the image; Full modes preserve each eye's aspect ratio within its half of the window."));
+		dialog()->registerWidgetHelp(m_stereo.stereoDominantEye, tr("Dominant Eye"), tr("No (default)"),
+			tr("Adjusts the stereoscopic 3D effect to favor one eye's perspective. This can help with aiming in first-person games by aligning the dominant eye with the in-game reticle or iron sights."));
+		dialog()->registerWidgetHelp(m_stereo.stereoSwapEyes, tr("Swap Eyes"), tr("Unchecked"),
+			tr("Exchange the left and right eye images in the selected output layout."));
+		dialog()->registerWidgetHelp(m_stereo.stereoSeparation, tr("Separation"), tr("20.0"),
+			tr("Adjust the strength of stereo depth. Drag the slider for quick changes or enter an exact value."));
+		dialog()->registerWidgetHelp(m_stereo.stereoSeparationSlider, tr("Separation"), tr("20.0"),
+			tr("Adjust the strength of stereo depth. Drag the slider for quick changes or enter an exact value."));
+		dialog()->registerWidgetHelp(m_stereo.stereoConvergenceSlider, tr("Convergence"), tr("20.0"),
+			tr("Adjust the distance at which objects appear at screen depth. Drag the slider or enter an exact value."));
+		dialog()->registerWidgetHelp(m_stereo.stereoConvergence, tr("Convergence"), tr("20.0"),
+			tr("Sets the distance at which objects appear at screen depth."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiDepth, tr("UI Depth"), tr("0.0"),
+			tr("Depth offset applied to UI elements when stereoscopy is active. Negative values push UI back, positive values pull UI forward."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiSecondLayerDepth, tr("Second Layer Parallax"), tr("0.0"),
+			tr("Additional parallax applied to UI draws matching any Second Layer UI Detection condition."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiDetectMode, tr("UI Detection Mode"), tr("Advanced"),
+			tr("Off disables threshold-based detection; additional UI detection checkboxes still apply. Unsafe classifies draws above the depth cutoff as UI. Safe also requires a small Z range. Advanced combines the cutoff with draw-state heuristics."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiDetectThreshold, tr("UI Detection Threshold"), tr("80"),
+			tr("Marks how far in z-axis an object should be for detection as UI object. The lower value the less chance to detect unwanted objects as UI"));
+		dialog()->registerWidgetHelp(m_stereo.stereoFeedbackLoopFix, tr("Feedback Loop Fix"), tr("Off"),
+			tr("Render detected framebuffer effects without stereo disparity. Higher levels match more effects. Enabling the improved packed renderer sets this to Off; you can change it afterward."));
+		dialog()->registerWidgetHelp(m_stereo.stereoSbsRemapFix, tr("SBS Remap Fix"), tr("Full"),
+			tr("Sample the matching eye from framebuffer textures. Higher levels match more draws. Enabling the improved packed renderer sets this to Full; you can change it afterward."));
+		dialog()->registerWidgetHelp(m_stereo.stereoRequireZVaries, tr("UI Detect 3: Require Varying Z"), tr("Unchecked"),
+			tr("Treat draws whose vertices share the same Z value as UI."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiDetectSkyDepth, tr("UI Detect 5: Sky Depth"), tr("Unchecked"),
+			tr("Treat draws whose maximum Z is below 2 as UI."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiDetectFst, tr("UI Detect 6: Fixed ST (FST)"), tr("Unchecked"),
+			tr("Treat draws using fixed texture coordinates (PRIM.FST) as UI."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiDetectFullscreenDrawArea, tr("UI Detect: Fullscreen Draw Area"), tr("Unchecked"),
+			tr("Treat draws covering the full target area as UI."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiDetectFullscreenSprite, tr("UI Detect: Fullscreen Sprite"), tr("Unchecked"),
+			tr("Treat render-target sprites or full-area blended sprites as UI."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiSecondLayerSelector1, tr("UI Second Layer 1: Fullscreen Draw Area"), tr("Unchecked"),
+			tr("Apply Second Layer Parallax to draws covering the full target area."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiSecondLayerSelector2, tr("UI Second Layer 2: Require Z Varies  Reject Fixed Q"), tr("Unchecked"),
+			tr("Apply Second Layer Parallax when Z and Q are constant and the depth comparison is not Always."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiSecondLayerSelector3, tr("UI Second Layer 3: No Blend Mix"), tr("Unchecked"),
+			tr("Apply Second Layer Parallax when shader blend mixing is inactive."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiSecondLayerSelector4, tr("UI Second Layer 4: No Color Blend Mix"), tr("Unchecked"),
+			tr("Apply Second Layer Parallax when secondary color output is disabled and shader blend mixing is active."));
+		dialog()->registerWidgetHelp(m_stereo.stereoUiSecondLayerSelector5, tr("UI Second Layer 5: Advanced Selector"), tr("Unchecked"),
+			tr("Apply Second Layer Parallax to constant-Z draws without GEQUAL or GREATER depth comparisons when depth writes, flat shading, or manual LOD behavior identifies a second layer."));
+		dialog()->registerWidgetHelp(m_stereo.stereoCloseDepthFix, tr("Close Depth Fix"), tr("Unchecked"),
+			tr("Adjusts stereo depth for games that use clamped depth, such as God of War and Gun."));
+		dialog()->registerWidgetHelp(m_stereo.stereoSkyFix, tr("Sky Fix"), tr("Unchecked"),
+			tr("Adjusts sky depth when distant objects appear too close. May require tuning for individual games."));
+		dialog()->registerWidgetHelp(m_stereo.stereoStencilRequireZTestGequal, tr("UI Detect 2: Require ZTST GEQUAL/GREATER"), tr("Unchecked"),
+			tr("Treat draws as UI when their depth comparison is neither GEQUAL nor GREATER."));
+		dialog()->registerWidgetHelp(m_stereo.stereoSbsRemapMono, tr("SBS Remap Mono"), tr("Unchecked"),
+			tr("Force SBS remap to sample only the left half for both eyes."));
+		dialog()->registerWidgetHelp(m_stereo.stereoDisableCorrectSbsFramebufferSize, tr("Disable full framebuffer for each eye (Alternative Rendering)"), tr("Unchecked"),
+			tr("Uses half the horizontal resolution for each eye. Can help some games and break others.<br> "
+			   "If this option is disabled, some games require Feedback Loop Fix to be Off."));
+		dialog()->registerWidgetHelp(m_stereo.stereoRequireRtaCorrection, tr("Target Alpha Correction"), tr("Unchecked"),
+			tr("Disable stereo displacement for draws using target alpha correction, such as CoD and Medal of Honor shadows. With the improved packed renderer enabled, render mono draws in both eyes. Works independently of Shadows Fix 1."));
+		dialog()->registerWidgetHelp(m_stereo.stereoRejectRegionRect, tr("Reject Region Rect"), tr("Unchecked"),
+			tr("Skip draws that use the region rectangle path."));
+		dialog()->registerWidgetHelp(m_stereo.stereoFixStencilShadows1, tr("Fix Stencil Shadows"), tr("Unchecked"),
+			tr("Disable stereo displacement for stencil shadow passes in Tekken 5, MGS 3, and MK. With the improved packed renderer enabled, render mono draws in both eyes."));
+		dialog()->registerWidgetHelp(m_stereo.stereoFixStencilShadows2, tr("Alternate Stencil Shadows"), tr("Unchecked"),
+			tr("Keep untextured, destination-alpha-tested offscreen shadow masks at screen depth, as in FlatOut 2. Preserve stereo depth for scene geometry and depth passes. With the improved packed renderer enabled, render masks in both eyes. Enable per game as needed."));
+		dialog()->registerWidgetHelp(m_stereo.stereoFixStencilShadows3, tr("Stencil Shadows 3"), tr("Unchecked"),
+			tr("Alternate stencil shadow fix for God of War."));
+		dialog()->registerWidgetHelp(m_stereo.stereoFixStencilShadows4, tr("Correct Inverted Depth Shadows"), tr("Unchecked"),
+			tr("Corrects stereo depth for alpha-only shadow geometry that uses inverted 24-bit depth, as in Jak II. Depth testing and writes remain unchanged."));
+		dialog()->registerWidgetHelp(m_stereo.stereoRejectFixedQ, tr("UI Detect 4: Reject Fixed Q"), tr("Unchecked"),
+			tr("Treat draws whose vertices share the same Q value as UI."));
+		dialog()->registerWidgetHelp(m_stereo.stereoRejectZTestAlways, tr("UI Detect 1: Reject Z Test Always"), tr("Unchecked"),
+			tr("Treat draws using the Always depth comparison as UI."));
+		dialog()->registerWidgetHelp(m_stereo.stereoRejectTfxDecal, tr("Reject TFX Decal"), tr("Unchecked"),
+			tr("Skip non-region draws using the DECAL texture function (Tekken 5)."));
+
 		dialog()->registerWidgetHelp(m_advanced.texturePreloading, tr("Texture Preloading"), tr("Full (Hash Cache)"),
 			tr("Uploads entire textures at once instead of in small pieces, avoiding redundant uploads when possible. "
 			   "Improves performance in most games, but can make a small selection slower."));
@@ -933,6 +1358,33 @@ void GraphicsSettingsWidget::onShadeBoostChanged()
 	m_post.resetShadeBoostSaturation->setEnabled(enabled);
 }
 
+void GraphicsSettingsWidget::onStereoscopicModeChanged()
+{
+	const bool enabled = dialog()->getEffectiveStringValue("EmuCore/GS", "StereoMode", "Half SBS (Side-by-Side)") != "Off";
+	m_stereo.stereoDominantEyeLabel->setEnabled(enabled);
+	m_stereo.stereoDominantEye->setEnabled(enabled);
+	m_stereo.stereoSwapEyes->setEnabled(enabled);
+	for (QGroupBox* group : {m_stereo.stereoDepthGroup, m_stereo.stereoUiGroup,
+			 m_stereo.stereoPackedGroup, m_stereo.stereoPresentationGroup, m_stereo.stereoRenderingGroup,
+			 m_stereo.stereoDebugGroup})
+		group->setEnabled(enabled);
+	const bool threshold = dialog()->getEffectiveIntValue("EmuCore/GS", "StereoUiDetectMode", 2) != 0;
+	m_stereo.stereoUiDetectThresholdLabel->setEnabled(threshold);
+	m_stereo.stereoUiDetectThreshold->setEnabled(threshold);
+	m_stereo.stereoUiDetectThresholdValue->setEnabled(threshold);
+	const bool debug = dialog()->getEffectiveStringValue("EmuCore/GS", "StereoDebugAction", "None") != "None";
+	m_stereo.stereoDebugFilters->setVisible(debug);
+	updatePackedStereoOptions();
+}
+
+// Preserve saved option values while their packed-renderer path is inactive. (AI-assisted)
+void GraphicsSettingsWidget::updatePackedStereoOptions()
+{
+	const bool packed = dialog()->getEffectiveBoolValue("EmuCore/GS", "StereoPackedEnable", true);
+	for (QCheckBox* check : m_packed_stereo_group->findChildren<QCheckBox*>())
+		check->setEnabled(check->objectName() == QStringLiteral("StereoPackedEnable") || packed);
+}
+
 void GraphicsSettingsWidget::onTextureDumpChanged()
 {
 	const bool enabled = dialog()->getEffectiveBoolValue("EmuCore/GS", "DumpReplaceableTextures", false);
@@ -1104,6 +1556,7 @@ void GraphicsSettingsWidget::updateRendererDependentOptions()
 		prev_tab = m_display_tab;
 	}
 
+	setTabVisible(m_stereoscopy_tab, is_hardware, prev_tab);
 	setTabVisible(m_hardware_fixes_tab, hw_fixes, prev_tab);
 	setTabVisible(m_upscaling_fixes_tab, hw_fixes, prev_tab);
 	setTabVisible(m_texture_replacement_tab, is_hardware, prev_tab);
@@ -1333,4 +1786,20 @@ void GraphicsSettingsWidget::onUpscaleMultiplierChanged()
 	}
 }
 
+void GraphicsSettingsWidget::onUiDepthChanged()
+{
+	m_stereo.stereoUiDepthValue->setText(QString::number(static_cast<int>(m_stereo.stereoUiDepth->value())));
+}
+
+void GraphicsSettingsWidget::onUiSecondLayerDepthChanged()
+{
+	m_stereo.stereoUiSecondLayerDepthValue->setText(QString::number(static_cast<int>(m_stereo.stereoUiSecondLayerDepth->value())));
+}
+
+void GraphicsSettingsWidget::onUiDetectThresholdChanged()
+{
+	const int value = m_stereo.stereoUiDetectThreshold->value();
+	m_stereo.stereoUiDetectThresholdValue->setText(value == 1000 ? tr("Max") : value == 0 ? tr("Min") :
+																							QString::number(value));
+}
 #include "moc_GraphicsSettingsWidget.cpp"

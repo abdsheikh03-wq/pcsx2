@@ -3167,23 +3167,39 @@ bool GSDeviceVK::CheckFeatures()
 
 void GSDeviceVK::DrawPrimitive()
 {
+	DrawPrimitive(1);
+}
+
+void GSDeviceVK::DrawPrimitive(u32 instance_count)
+{
 	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
-	vkCmdDraw(GetCurrentCommandBuffer(), m_vertex.count, 1, m_vertex.start, 0);
+	vkCmdDraw(GetCurrentCommandBuffer(), m_vertex.count, instance_count, m_vertex.start, 0);
 }
 
 void GSDeviceVK::DrawIndexedPrimitive()
 {
-	DrawIndexedPrimitive(0, m_index.count);
+	DrawIndexedPrimitive(1);
+}
+
+void GSDeviceVK::DrawIndexedPrimitive(u32 instance_count)
+{
+	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
+	vkCmdDrawIndexed(GetCurrentCommandBuffer(), m_index.count, instance_count, m_index.start, m_vertex.start, 0);
 }
 
 void GSDeviceVK::DrawIndexedPrimitive(int offset, int count)
 {
-	pxAssert(offset + count <= (int)m_index.count);
-	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
-	vkCmdDrawIndexed(GetCurrentCommandBuffer(), count, 1, m_index.start + offset, m_vertex.start, 0);
+	DrawIndexedPrimitive(offset, count, 1);
 }
 
-void GSDeviceVK::DrawIndexedPrimitiveVSExpand(int offset, int count, bool vs_indexing, int vs_indexing_expansion)
+void GSDeviceVK::DrawIndexedPrimitive(int offset, int count, u32 instance_count)
+{
+	pxAssert(offset + count <= (int)m_index.count);
+	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
+	vkCmdDrawIndexed(GetCurrentCommandBuffer(), count, instance_count, m_index.start + offset, m_vertex.start, 0);
+}
+
+void GSDeviceVK::DrawIndexedPrimitiveVSExpand(int offset, int count, bool vs_indexing, int vs_indexing_expansion, u32 instance_count)
 {
 	pxAssert(offset + count <= (int)m_index.count);
 
@@ -3191,12 +3207,12 @@ void GSDeviceVK::DrawIndexedPrimitiveVSExpand(int offset, int count, bool vs_ind
 	if (vs_indexing)
 	{
 		SetVSPushConstants(m_vertex.start, m_index.start + offset);
-		vkCmdDraw(GetCurrentCommandBuffer(), count * vs_indexing_expansion, 1, 0, 0);
+		vkCmdDraw(GetCurrentCommandBuffer(), count * vs_indexing_expansion, instance_count, 0, 0);
 	}
 	else
 	{
 		SetVSPushConstants(m_vertex.start);
-		vkCmdDrawIndexed(GetCurrentCommandBuffer(), count, 1, m_index.start + offset, 0, 0);
+		vkCmdDrawIndexed(GetCurrentCommandBuffer(), count, instance_count, m_index.start + offset, 0, 0);
 	}
 }
 
@@ -3206,11 +3222,11 @@ void GSDeviceVK::Draw(const GSHWDrawConfig& config, int offset, int count)
 	{
 		const bool vs_indexing = config.vs.UseVSExpandIndexBuffer();
 		const u32 vs_indexing_expansion = GetExpansionFactor(config.vs.expand);
-		DrawIndexedPrimitiveVSExpand(offset, count, vs_indexing, vs_indexing_expansion);
+		DrawIndexedPrimitiveVSExpand(offset, count, vs_indexing, vs_indexing_expansion, config.instance_count);
 	}
 	else
 	{
-		DrawIndexedPrimitive(offset, count);
+		DrawIndexedPrimitive(offset, count, config.instance_count);
 	}
 }
 
@@ -3763,7 +3779,10 @@ void GSDeviceVK::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, 
 			SetUtilityTexture(sTex[1], sampler);
 			BeginClearRenderPass(m_utility_color_render_pass_clear, darea, c);
 			SetPipeline(GetConvertPipeline(ShaderConvert::COPY));
-			DrawStretchRect(sRect[1], PMODE.SLBG ? dRect[2] : dRect[1], dsize);
+			DrawMergeRect(sTex[1], sRect[1], dTex, PMODE.SLBG ? dRect[2] : dRect[1], filter,
+				[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+					DrawStretchRect(src_rect, dst_rect, dsize);
+				});
 			dTex->SetState(GSTexture::State::Dirty);
 			dcleared = true;
 		}
@@ -3784,7 +3803,10 @@ void GSDeviceVK::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, 
 		{
 			SetPipeline(GetConvertPipeline(ShaderConvert::YUV));
 			SetUtilityPushConstants(yuv_constants, sizeof(yuv_constants));
-			DrawStretchRect(full_r, dRect[2], fbsize);
+			DrawMergeRect(dTex, full_r, sTex[2], dRect[2], filter,
+				[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+					DrawStretchRect(src_rect, dst_rect, fbsize);
+				});
 		}
 		EndRenderPass();
 
@@ -3815,7 +3837,10 @@ void GSDeviceVK::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, 
 		SetUtilityTexture(sTex[0], sampler);
 		SetPipeline(m_merge[PMODE.MMOD]);
 		SetUtilityPushConstants(&bg_color, sizeof(bg_color));
-		DrawStretchRect(sRect[0], dRect[0], dTex->GetSize());
+		DrawMergeRect(sTex[0], sRect[0], dTex, dRect[0], filter,
+			[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+				DrawStretchRect(src_rect, dst_rect, dsize);
+			});
 	}
 
 	if (feedback_write_1)
@@ -3826,7 +3851,10 @@ void GSDeviceVK::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, 
 		SetUtilityPushConstants(yuv_constants, sizeof(yuv_constants));
 		OMSetRenderTargets(sTex[2], nullptr, fbarea);
 		BeginRenderPass(m_utility_color_render_pass_load, fbarea);
-		DrawStretchRect(full_r, dRect[2], fbsize);
+		DrawMergeRect(dTex, full_r, sTex[2], dRect[2], filter,
+			[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+				DrawStretchRect(src_rect, dst_rect, dTex->IsPackedStereo() ? fbsize : dsize);
+			});
 	}
 
 	EndRenderPass();
@@ -6599,7 +6627,7 @@ void GSDeviceVK::RenderHW(GSHWDrawConfig& config)
 		SetBlendConstants(config.blend.constant);
 
 	if (config.topology == GSHWDrawConfig::Topology::Line)
-		SetLineWidth(config.line_expand ? config.cb_ps.ScaleFactor.z : 1.0f);
+		SetLineWidth(config.line_expand ? (1.0f / config.cb_ps.ScaleFactor.w) : 1.0f);
 
 	// Primitive ID tracking DATE setup.
 	// Needs to be done before

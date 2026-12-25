@@ -23,6 +23,7 @@
 #include "pcsx2/GSDumpReplayer.h"
 #include "pcsx2/GameList.h"
 #include "pcsx2/Host.h"
+#include "pcsx2/ImGui/StereoscopyOverlay.h"
 #include "pcsx2/INISettingsInterface.h"
 #include "pcsx2/ImGui/FullscreenUI.h"
 #include "pcsx2/ImGui/ImGuiFullscreen.h"
@@ -1409,6 +1410,13 @@ bool QtHost::InitializeConfig()
 			SaveSettings();
 	}
 
+	if (!s_base_settings_interface->GetBoolValue("UI", "StereoscopyOverlayHotkeyInitialized", false) ||
+		!s_base_settings_interface->GetBoolValue("UI", "ConvergenceCycleHotkeyInitialized", false))
+	{
+		StereoscopyOverlay::MigrateHotkey(*s_base_settings_interface);
+		SaveSettings();
+	}
+
 	// Layer secrets ini on top
 	const std::string secrets_path = Path::Combine(EmuFolders::Settings, "secrets.ini");
 	const bool secrets_settings_exists = FileSystem::FileExists(secrets_path.c_str());
@@ -1553,7 +1561,7 @@ bool Host::RequestResetSettings(bool folders, bool core, bool controllers, bool 
 
 QString QtHost::GetAppNameAndVersion()
 {
-	return QString("PCSX2 %1").arg(BuildVersion::GitRev);
+	return QString("PCSX2-stereoscopic %1").arg(BuildVersion::GitRev);
 }
 
 QString QtHost::GetAppConfigSuffix()

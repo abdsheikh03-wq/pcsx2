@@ -145,6 +145,10 @@ namespace VMManager
 	/// Reloads settings, and applies any changes present.
 	void ApplySettings();
 
+	/// Applies stereoscopy edits without reloading input bindings or unrelated core settings.
+	void RefreshStereoscopySettings();
+	void CycleStereoConvergence();
+
 	/// Reloads game specific settings, and applys any changes present.
 	bool ReloadGameSettings();
 
@@ -250,6 +254,9 @@ namespace VMManager
 
 	/// Returns true if a custom properties file exists for the game with the given serial and CRC.
 	bool AreGameSettingsPresent(const std::string_view game_serial, u32 game_crc);
+
+	/// Returns the existing settings path for the current game, including the legacy CRC-only fallback.
+	std::string GetCurrentGameSettingsPath();
 
 	/// Returns the ISO override for an ELF via gamesettings.
 	std::string GetDiscOverrideFromGameSettings(const std::string& elf_path);

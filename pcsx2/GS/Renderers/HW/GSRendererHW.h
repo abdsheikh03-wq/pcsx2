@@ -6,6 +6,8 @@
 #include "GSTextureCache.h"
 #include "GS/Renderers/Common/GSFunctionMap.h"
 #include "GS/Renderers/Common/GSRenderer.h"
+#include "GS/Renderers/Common/GSStereoProjection.h"
+#include "GS/Renderers/Common/GSStereoShadow.h"
 #include "GS/Renderers/SW/GSTextureCacheSW.h"
 #include "GS/GSState.h"
 #include "GS/MultiISA.h"
@@ -214,6 +216,12 @@ private:
 
 	void DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* tex, const TextureMinMaxResult& tmm);
 
+	void SubmitPackedDraw(GSTextureCache::Source* tex, float separation, float convergence, float screen_depth, bool mono = false);
+	GSStereoProjection::Key GetStereoProjectionKey() const;
+	GSVector4 GetStereoProjectionDepth(GSTextureCache::Source* tex);
+	bool IsPackedScreenVisibilityMask() const;
+	bool IsPackedScreenVisibilityRGBMask() const;
+
 	void ResetStates();
 	void HandleFlatShadedVertices();
 	void SetupIA(float target_scale, float sx, float sy, bool req_vert_backup, const bool no_rt);
@@ -335,6 +343,10 @@ private:
 	bool m_userhacks_tcoffset = false;
 	float m_userhacks_tcoffset_x = 0.0f;
 	float m_userhacks_tcoffset_y = 0.0f;
+	float m_stereo_ui_detect_threshold_cutoff = 0.0f;
+	GSStereoProjection::Tracker m_stereo_projection;
+	GSStereoShadow::Tracker m_stereo_shadow;
+	bool m_stereo_inverted_shadow_draw = false;
 
 	GSVector2i m_lod = {}; // Min & Max level of detail
 

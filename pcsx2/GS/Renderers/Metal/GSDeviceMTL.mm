@@ -690,12 +690,19 @@ void GSDeviceMTL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex,
 	{
 		// 2nd output is enabled and selected. Copy it to destination so we can blend it with 1st output
 		// Note: value outside of dRect must contains the background color (c)
-		StretchRect(sTex[1], sRect[1], dTex, dRect[1], ShaderConvert::COPY, filter);
+		DrawMergeRect(sTex[1], sRect[1], dTex, dRect[1], filter,
+			[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+				StretchRect(sTex[1], src_rect, dTex, dst_rect, ShaderConvert::COPY, filter);
+			});
 	}
 
 	// Save 2nd output
 	if (feedback_write_2) // FIXME I'm not sure dRect[1] is always correct
-		DoStretchRect(dTex, full_r, sTex[2], dRect[1], GetConvertPipeline(ShaderConvert::YUV), filter, LoadAction::DontCareIfFull, &cb_yuv, sizeof(cb_yuv));
+		DrawMergeRect(dTex, full_r, sTex[2], sTex[2]->IsPackedStereo() ? dRect[2] : dRect[1], filter,
+			[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+				DoStretchRect(dTex, src_rect, sTex[2], dst_rect, GetConvertPipeline(ShaderConvert::YUV),
+					filter, LoadAction::DontCareIfFull, &cb_yuv, sizeof(cb_yuv));
+			});
 
 	if (feedback_write_2_but_blend_bg)
 		ClearRenderTarget(dTex, c);
@@ -709,17 +716,26 @@ void GSDeviceMTL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex,
 		if (PMODE.MMOD == 1)
 		{
 			// Blend with a constant alpha
-			DoStretchRect(sTex[0], sRect[0], dTex, dRect[0], pipeline, filter, LoadAction::Load, &cb_c, sizeof(cb_c));
+			DrawMergeRect(sTex[0], sRect[0], dTex, dRect[0], filter,
+				[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+					DoStretchRect(sTex[0], src_rect, dTex, dst_rect, pipeline, filter, LoadAction::Load, &cb_c, sizeof(cb_c));
+				});
 		}
 		else
 		{
 			// Blend with 2 * input alpha
-			DoStretchRect(sTex[0], sRect[0], dTex, dRect[0], pipeline, filter, LoadAction::Load, nullptr, 0);
+			DrawMergeRect(sTex[0], sRect[0], dTex, dRect[0], filter,
+				[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+					DoStretchRect(sTex[0], src_rect, dTex, dst_rect, pipeline, filter, LoadAction::Load, nullptr, 0);
+				});
 		}
 	}
 
 	if (feedback_write_1) // FIXME I'm not sure dRect[0] is always correct
-		StretchRect(dTex, full_r, sTex[2], dRect[0], ShaderConvert::YUV, filter);
+		DrawMergeRect(dTex, full_r, sTex[2], sTex[2]->IsPackedStereo() ? dRect[2] : dRect[0], filter,
+			[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+				StretchRect(dTex, src_rect, sTex[2], dst_rect, ShaderConvert::YUV, filter);
+			});
 
 	// Commit clear if nothing was drawn to dTex.
 	FlushClears(dTex);
@@ -2274,6 +2290,8 @@ static_assert(offsetof(GSHWDrawConfig::VSConstantBuffer, texture_scale)    == of
 static_assert(offsetof(GSHWDrawConfig::VSConstantBuffer, texture_offset)   == offsetof(GSMTLMainVSUniform, texture_offset));
 static_assert(offsetof(GSHWDrawConfig::VSConstantBuffer, point_size)       == offsetof(GSMTLMainVSUniform, point_size));
 static_assert(offsetof(GSHWDrawConfig::VSConstantBuffer, max_depth)        == offsetof(GSMTLMainVSUniform, max_depth));
+static_assert(offsetof(GSHWDrawConfig::VSConstantBuffer, stereo_params)    == offsetof(GSMTLMainVSUniform, stereo_params));
+static_assert(offsetof(GSHWDrawConfig::VSConstantBuffer, stereo_depth)     == offsetof(GSMTLMainVSUniform, stereo_depth));
 static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, FogColor_AREF.x)  == offsetof(GSMTLMainPSUniform, fog_color));
 static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, FogColor_AREF.a)  == offsetof(GSMTLMainPSUniform, aref));
 static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, WH)               == offsetof(GSMTLMainPSUniform, wh));
@@ -2290,6 +2308,14 @@ static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, TCOffsetHack)     == of
 static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, STScale)          == offsetof(GSMTLMainPSUniform, st_scale));
 static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, DitherMatrix)     == offsetof(GSMTLMainPSUniform, dither_matrix));
 static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, ScaleFactor)      == offsetof(GSMTLMainPSUniform, scale_factor));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, StereoRemap)      == offsetof(GSMTLMainPSUniform, stereo_remap));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, StereoClipParams) == offsetof(GSMTLMainPSUniform, stereo_clip_params));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, StereoScissorLeft) == offsetof(GSMTLMainPSUniform, stereo_scissor_left));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, StereoScissorRight) == offsetof(GSMTLMainPSUniform, stereo_scissor_right));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, StereoDrawLeft)   == offsetof(GSMTLMainPSUniform, stereo_draw_left));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, StereoDrawRight)  == offsetof(GSMTLMainPSUniform, stereo_draw_right));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, StereoSource)     == offsetof(GSMTLMainPSUniform, stereo_source));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, StereoTarget)     == offsetof(GSMTLMainPSUniform, stereo_target));
 
 void GSDeviceMTL::SetupDestinationAlpha(GSTexture* rt, GSTexture* ds, const GSVector4i& r, SetDATM datm)
 {
@@ -2569,7 +2595,7 @@ void GSDeviceMTL::RenderHW(GSHWDrawConfig& config)
 		Recycle(primid_tex);
 }}
 
-static void EncodeDraw(id<MTLRenderCommandEncoder> enc, MTLPrimitiveType topology, size_t count, id<MTLBuffer> indices, size_t off, size_t base_vertex)
+static void EncodeDraw(id<MTLRenderCommandEncoder> enc, MTLPrimitiveType topology, size_t count, id<MTLBuffer> indices, size_t off, size_t base_vertex, u32 instance_count)
 {
 	if (indices)
 	{
@@ -2577,13 +2603,15 @@ static void EncodeDraw(id<MTLRenderCommandEncoder> enc, MTLPrimitiveType topolog
 		                indexCount:count
 		                 indexType:MTLIndexTypeUInt16
 		               indexBuffer:indices
-		         indexBufferOffset:off + base_vertex * sizeof(uint16_t)];
+		         indexBufferOffset:off + base_vertex * sizeof(uint16_t)
+		             instanceCount:instance_count];
 	}
 	else
 	{
 		[enc drawPrimitives:topology
 		        vertexStart:base_vertex
-		        vertexCount:count];
+		        vertexCount:count
+		      instanceCount:instance_count];
 	}
 }
 
@@ -2599,7 +2627,7 @@ void GSDeviceMTL::SendHWDraw(GSHWDrawConfig& config, id<MTLRenderCommandEncoder>
 
 	if (!m_features.texture_barrier) [[unlikely]]
 	{
-		EncodeDraw(enc, topology, config.nindices, buffer, off, 0);
+		EncodeDraw(enc, topology, config.nindices, buffer, off, 0, config.instance_count);
 		g_perfmon.Put(GSPerfMon::DrawCalls, 1);
 		return;
 	}
@@ -2635,7 +2663,7 @@ void GSDeviceMTL::SendHWDraw(GSHWDrawConfig& config, id<MTLRenderCommandEncoder>
 		{
 			const size_t count = config.drawlist->at(n) * indices_per_prim;
 			textureBarrier(enc);
-			EncodeDraw(enc, topology, count, buffer, off, p);
+			EncodeDraw(enc, topology, count, buffer, off, p, config.instance_count);
 			p += count;
 		}
 
@@ -2649,7 +2677,7 @@ void GSDeviceMTL::SendHWDraw(GSHWDrawConfig& config, id<MTLRenderCommandEncoder>
 		g_perfmon.Put(GSPerfMon::Barriers, 1);
 	}
 
-	EncodeDraw(enc, topology, config.nindices, buffer, off, 0);
+	EncodeDraw(enc, topology, config.nindices, buffer, off, 0, config.instance_count);
 	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
 }
 

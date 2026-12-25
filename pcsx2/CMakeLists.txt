@@ -558,6 +558,10 @@ set(pcsx2GSHeaders
 	GS/Renderers/Common/GSRenderer.h
 	GS/Renderers/Common/GSShaderEnums.h
 	GS/Renderers/Common/GSTexture.h
+	GS/Renderers/Common/GSPackedStereo.h
+	GS/Renderers/Common/GSStereoPresentation.h
+	GS/Renderers/Common/GSStereoProjection.h
+	GS/Renderers/Common/GSStereoShadow.h
 	GS/Renderers/Common/GSVertex.h
 	GS/Renderers/Common/GSVertexTrace.h
 	GS/Renderers/Null/GSRendererNull.h
@@ -854,6 +858,7 @@ set(pcsx2ImGuiSources
 	ImGui/ImGuiFullscreen.cpp
 	ImGui/ImGuiManager.cpp
 	ImGui/ImGuiOverlays.cpp
+	ImGui/StereoscopyOverlay.cpp
 )
 
 set(pcsx2ImGuiHeaders
@@ -863,6 +868,7 @@ set(pcsx2ImGuiHeaders
 	ImGui/ImGuiFullscreen.h
 	ImGui/ImGuiManager.h
 	ImGui/ImGuiOverlays.h
+	ImGui/StereoscopyOverlay.h
 )
 
 set(pcsx2InputSources

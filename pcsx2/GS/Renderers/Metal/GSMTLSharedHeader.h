@@ -99,6 +99,8 @@ struct GSMTLMainVSUniform
 	vector_float2 point_size;
 	uint max_depth;
 	float line_aa1_width;
+	vector_float4 stereo_params;
+	vector_float4 stereo_depth;
 };
 
 struct GSMTLMainPSUniform
@@ -145,6 +147,14 @@ struct GSMTLMainPSUniform
 	float _pad0;
 	float _pad1;
 	float _pad2;
+	vector_float4 stereo_remap;
+	vector_float4 stereo_clip_params;
+	vector_float4 stereo_scissor_left;
+	vector_float4 stereo_scissor_right;
+	vector_float4 stereo_draw_left;
+	vector_float4 stereo_draw_right;
+	vector_float4 stereo_source;
+	vector_float4 stereo_target;
 };
 
 enum GSMTLAttributes

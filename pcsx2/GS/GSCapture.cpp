@@ -57,7 +57,15 @@ extern "C" {
 #define ff_const59 const
 #endif
 
+// Keep the legacy fields available when building against older FFmpeg headers. (AI-assisted)
+#if LIBAVCODEC_VERSION_MAJOR >= 62
+#define AVCODEC_62_IMPORTS(X) X(avcodec_get_supported_config)
+#else
+#define AVCODEC_62_IMPORTS(X)
+#endif
+
 #define VISIT_AVCODEC_IMPORTS(X) \
+	AVCODEC_62_IMPORTS(X) \
 	X(avcodec_find_encoder_by_name) \
 	X(avcodec_find_encoder) \
 	X(avcodec_alloc_context3) \
@@ -710,6 +718,12 @@ bool GSCapture::BeginCapture(float fps, GSVector2i recommendedResolution, float 
 
 		if (!supports_format)
 		{
+			if (supported_sample_fmts[0] == AV_SAMPLE_FMT_NONE)
+			{
+				LogAVError(AVERROR(EINVAL), "Audio codec has no supported sample formats: ");
+				InternalEndCapture(lock);
+				return false;
+			}
 			Console.WriteLn(fmt::format("Audio codec '{}' does not support float samples, using default.", acodec->name));
 			s_audio_codec_context->sample_fmt = supported_sample_fmts[0];
 			s_swr_context = wrap_swr_alloc();

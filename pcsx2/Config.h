@@ -310,6 +310,36 @@ enum class GSPostBilinearMode : u8
 	BilinearSharp,
 };
 
+enum class GSStereoMode : u8
+{
+	Off,
+	HalfSideBySide,
+	FullSideBySide,
+	HalfTopAndBottom,
+	FullTopAndBottom,
+	Count
+};
+
+// Mutually exclusive draw overrides selected by the stereoscopy debugger. (AI-assisted)
+enum class GSStereoDebugAction : u8
+{
+	None,
+	Skip,
+	Mono,
+	Stereo,
+	SbsRemap,
+	UI,
+	Count
+};
+
+enum class GSStereoDominantEye : u8
+{
+	None,
+	Left,
+	Right,
+	Count
+};
+
 // Ordering was done to keep compatibility with older ini file.
 enum class BiFiltering : u8
 {
@@ -704,6 +734,9 @@ struct Pcsx2Config
 		static const char* FMVAspectRatioSwitchNames[];
 		static const char* BlendingLevelNames[];
 		static const char* CaptureContainers[];
+		static const char* StereoModeNames[];
+		static const char* StereoDebugActionNames[];
+		static const char* StereoDominantEyeNames[];
 
 		static const char* GetRendererName(GSRendererType type);
 
@@ -907,6 +940,267 @@ struct Pcsx2Config
 		u8 ShadeBoost_Saturation = DEFAULT_SHADEBOOST_SATURATION;
 		u8 ShadeBoost_Gamma = DEFAULT_SHADEBOOST_GAMMA;
 		u8 PNGCompressionLevel = 1;
+
+		GSStereoMode StereoMode = GSStereoMode::HalfSideBySide;
+		GSStereoDebugAction StereoDebugAction = GSStereoDebugAction::None;
+		// Experimental packed-atlas renderer. All controls can be overridden per game.
+		bool StereoPackedEnable = true;
+		bool StereoPackedIntegerReads = true;
+		bool StereoPackedEffectDepthFix = false;
+		bool StereoPackedMonoFullscreen = true;
+		bool StereoProjectionDepth = false;
+		GSStereoDominantEye StereoDominantEye = GSStereoDominantEye::None;
+		float StereoSeparation = 20.0f;
+		float StereoConvergence = 20.0f;
+		std::string StereoConvergenceCycleValues = "10, 20, 30, 60, 120";
+		float StereoUiDepth = 0.0f;
+		float StereoUiSecondLayerDepth = 0.0f;
+		int StereoUiDetectMode = 2;
+		int StereoUiDetectThreshold = 80;
+		bool StereoSwapEyes = false;
+		bool StereoDisableCorrectSbsFramebufferSize = false;
+		bool StereoRequireTextureDisplayBuffer2 = false;
+		bool StereoRejectTextureDisplayBuffer2 = false;
+		bool StereoRequirePrimTme = false;
+		bool StereoRejectPrimTme = false;
+		bool StereoRequirePrimFst = false;
+		bool StereoRejectPrimFst = false;
+		bool StereoRequirePrimAbe = false;
+		bool StereoRejectPrimAbe = false;
+		bool StereoRequirePrimFge = false;
+		bool StereoRejectPrimFge = false;
+		bool StereoRequirePrimIip = false;
+		bool StereoRejectPrimIip = false;
+		bool StereoRequirePrimAa1 = false;
+		bool StereoRejectPrimAa1 = false;
+		bool StereoRequirePrimCtxt = false;
+		bool StereoRejectPrimCtxt = false;
+		bool StereoRequirePrimFix = false;
+		bool StereoRejectPrimFix = false;
+		bool StereoRequirePrimClassPoint = false;
+		bool StereoRejectPrimClassPoint = false;
+		bool StereoRequirePrimClassLine = false;
+		bool StereoRejectPrimClassLine = false;
+		bool StereoRequirePrimClassTriangle = false;
+		bool StereoRejectPrimClassTriangle = false;
+		bool StereoRequirePrimClassSprite = false;
+		bool StereoRejectPrimClassSprite = false;
+		bool StereoRequireTfxModeModulate = false;
+		bool StereoRequireTfxModeDecal = false;
+		bool StereoRejectTfxModeDecal = false;
+		bool StereoRequireTfxModeHighlight = false;
+		bool StereoRequireTfxModeHighlight2 = false;
+		bool StereoRejectNonPositiveZ = false;
+		bool StereoRejectSmallZRange = false;
+		bool StereoCloseDepthFix = false;
+		bool StereoSkyFix = false;
+		bool StereoRejectSpriteBlit = false;
+		bool StereoRejectConstantColor = false;
+		bool StereoRejectScalingDraw = false;
+		bool StereoRejectSbsInput = false;
+		bool StereoRejectTabInput = false;
+		bool StereoRequireDisplayBuffer1 = false;
+		bool StereoRequireDisplayBuffer2 = false;
+		bool StereoRequirePerspectiveUV = false;
+		bool StereoRequireZVaries = false;
+		bool StereoRequireDepthActive = false;
+		bool StereoRejectSprites = false;
+		bool StereoRequireTextureMapping = false;
+		bool StereoRequireAlphaBlend = false;
+		bool StereoRequireAlphaTest = false;
+		bool StereoRequireUvVaries = false;
+		bool StereoRequireColorVaries = false;
+		bool StereoRequireFog = false;
+		bool StereoStencilRequireDate = false;
+		bool StereoStencilRequireDatm = false;
+		bool StereoStencilRequireAfailZbOnly = false;
+		bool StereoStencilRequireAfailNotKeep = false;
+		bool StereoStencilRequireZWrite = false;
+		bool StereoStencilRequireZTest = false;
+		bool StereoStencilRequireZTestGequal = false;
+		bool StereoStencilRequireFbMask = false;
+		bool StereoStencilRequireFbMaskFull = false;
+		bool StereoStencilRequireTexIsFb = false;
+		bool StereoRejectFullscreenDraw = false;
+		bool StereoRejectFullscreenScissor = false;
+		bool StereoRejectFullCover = false;
+		bool StereoRejectSpriteNoGaps = false;
+		bool StereoRejectTexIsFb = false;
+		bool StereoRejectFeedbackLoop = false;
+		bool StereoRejectRtaCorrection = false;
+		bool StereoUniversalRejectRtaSourceCorrection = false;
+		bool StereoUniversalRejectColclipHw = false;
+		bool StereoUniversalRejectColclip = false;
+		bool StereoUniversalRejectBlendMix = false;
+		bool StereoUniversalRejectPabe = false;
+		bool StereoUniversalRejectFbMask = false;
+		bool StereoUniversalRejectTexIsFb = false;
+		bool StereoUniversalRejectNoColor = false;
+		bool StereoUniversalRejectNoColor1 = false;
+		bool StereoUniversalRejectAemFmt = false;
+		bool StereoUniversalRejectPalFmt = false;
+		bool StereoUniversalRejectDstFmt = false;
+		bool StereoUniversalRejectDepthFmt = false;
+		bool StereoUniversalRejectAem = false;
+		bool StereoUniversalRejectFba = false;
+		bool StereoUniversalRejectFog = false;
+		bool StereoUniversalRejectIip = false;
+		bool StereoUniversalRejectDate = false;
+		bool StereoUniversalRejectAtst = false;
+		bool StereoUniversalRejectAfail = false;
+		bool StereoUniversalRejectFst = false;
+		bool StereoUniversalRejectTfx = false;
+		bool StereoUniversalRejectTcc = false;
+		bool StereoUniversalRejectWms = false;
+		bool StereoUniversalRejectWmt = false;
+		bool StereoUniversalRejectAdjs = false;
+		bool StereoUniversalRejectAdjt = false;
+		bool StereoUniversalRejectLtf = false;
+		bool StereoUniversalRejectShuffle = false;
+		bool StereoUniversalRejectShuffleSame = false;
+		bool StereoUniversalRejectReal16Src = false;
+		bool StereoUniversalRejectProcessBa = false;
+		bool StereoUniversalRejectProcessRg = false;
+		bool StereoUniversalRejectShuffleAcross = false;
+		bool StereoUniversalRejectWriteRg = false;
+		bool StereoUniversalRejectBlendA = false;
+		bool StereoUniversalRejectBlendB = false;
+		bool StereoUniversalRejectBlendC = false;
+		bool StereoUniversalRejectBlendD = false;
+		bool StereoUniversalRejectFixedOneA = false;
+		bool StereoUniversalRejectBlendHw = false;
+		bool StereoUniversalRejectAMasked = false;
+		bool StereoUniversalRejectRoundInv = false;
+		bool StereoUniversalRejectChannel = false;
+		bool StereoUniversalRejectChannelFb = false;
+		bool StereoUniversalRejectDither = false;
+		bool StereoUniversalRejectDitherAdjust = false;
+		bool StereoUniversalRejectZClamp = false;
+		bool StereoUniversalRejectZFloor = false;
+		bool StereoUniversalRejectTCOffsetHack = false;
+		bool StereoUniversalRejectUrbanChaosHle = false;
+		bool StereoUniversalRejectTalesOfAbyssHle = false;
+		bool StereoUniversalRejectAutomaticLod = false;
+		bool StereoUniversalRejectManualLod = false;
+		bool StereoUniversalRejectPointSampler = false;
+		bool StereoUniversalRejectRegionRect = false;
+		bool StereoUniversalRejectScanmask = false;
+		bool StereoRequireRtaCorrection = false;
+		bool StereoUniversalRequireRtaSourceCorrection = false;
+		bool StereoUniversalRequireColclipHw = false;
+		bool StereoUniversalRequireColclip = false;
+		bool StereoUniversalRequireBlendMix = false;
+		bool StereoUniversalRequirePabe = false;
+		bool StereoUniversalRequireFbMask = false;
+		bool StereoUniversalRequireTexIsFb = false;
+		bool StereoUniversalRequireNoColor = false;
+		bool StereoUniversalRequireNoColor1 = false;
+		bool StereoUniversalRequireAemFmt = false;
+		bool StereoUniversalRequirePalFmt = false;
+		bool StereoUniversalRequireDstFmt = false;
+		bool StereoUniversalRequireDepthFmt = false;
+		bool StereoUniversalRequireAem = false;
+		bool StereoUniversalRequireFba = false;
+		bool StereoUniversalRequireFog = false;
+		bool StereoUniversalRequireIip = false;
+		bool StereoUniversalRequireDate = false;
+		bool StereoUniversalRequireAtst = false;
+		bool StereoUniversalRequireAfail = false;
+		bool StereoUniversalRequireFst = false;
+		bool StereoUniversalRequireTfx = false;
+		bool StereoUniversalRequireTcc = false;
+		bool StereoUniversalRequireWms = false;
+		bool StereoUniversalRequireWmt = false;
+		bool StereoUniversalRequireAdjs = false;
+		bool StereoUniversalRequireAdjt = false;
+		bool StereoUniversalRequireLtf = false;
+		bool StereoUniversalRequireShuffle = false;
+		bool StereoUniversalRequireShuffleSame = false;
+		bool StereoUniversalRequireReal16Src = false;
+		bool StereoUniversalRequireProcessBa = false;
+		bool StereoUniversalRequireProcessRg = false;
+		bool StereoUniversalRequireShuffleAcross = false;
+		bool StereoUniversalRequireWriteRg = false;
+		bool StereoUniversalRequireBlendA = false;
+		bool StereoUniversalRequireBlendB = false;
+		bool StereoUniversalRequireBlendC = false;
+		bool StereoUniversalRequireBlendD = false;
+		bool StereoUniversalRequireFixedOneA = false;
+		bool StereoUniversalRequireBlendHw = false;
+		bool StereoUniversalRequireAMasked = false;
+		bool StereoUniversalRequireRoundInv = false;
+		bool StereoUniversalRequireChannel = false;
+		bool StereoUniversalRequireChannelFb = false;
+		bool StereoUniversalRequireDither = false;
+		bool StereoUniversalRequireDitherAdjust = false;
+		bool StereoUniversalRequireZClamp = false;
+		bool StereoUniversalRequireZFloor = false;
+		bool StereoUniversalRequireTCOffsetHack = false;
+		bool StereoUniversalRequireUrbanChaosHle = false;
+		bool StereoUniversalRequireTalesOfAbyssHle = false;
+		bool StereoUniversalRequireAutomaticLod = false;
+		bool StereoUniversalRequireManualLod = false;
+		bool StereoUniversalRequirePointSampler = false;
+		bool StereoUniversalRequireRegionRect = false;
+		bool StereoUniversalRequireScanmask = false;
+		bool StereoUniversalRequireAlphaBlend = false;
+		bool StereoUniversalRequireAlphaTest = false;
+		bool StereoUniversalRequireDatm = false;
+		bool StereoUniversalRequireZTest = false;
+		bool StereoUniversalRequireZWrite = false;
+		bool StereoUniversalRequireZTestAlways = false;
+		bool StereoUniversalRequireZTestNever = false;
+		bool StereoUniversalRequireAa1 = false;
+		bool StereoUniversalRequireChannelShuffle = false;
+		bool StereoUniversalRequireTextureShuffle = false;
+		bool StereoUniversalRequireFullscreenShuffle = false;
+		bool StereoUniversalRequirePoints = false;
+		bool StereoUniversalRequireLines = false;
+		bool StereoUniversalRequireTriangles = false;
+		bool StereoUniversalRequireSprites = false;
+		bool StereoUniversalRequireFixedQ = false;
+		bool StereoUniversalRequireFixedZ = false;
+		bool StereoUniversalRequireConstantColor = false;
+		bool StereoRejectScanmask = false;
+		bool StereoRejectRegionRect = false;
+		bool StereoRejectFst = false;
+		bool StereoFixStencilShadows1 = false;
+		bool StereoFixStencilShadows2 = false;
+		bool StereoFixStencilShadows3 = false;
+		bool StereoFixStencilShadows4 = false;
+		bool StereoRejectFixedQ = false;
+		bool StereoRejectZTestAlways = false;
+		bool StereoUiDetectSkyDepth = false;
+		bool StereoUiDetectFst = false;
+		bool StereoUiDetectFullscreenDrawArea = false;
+		bool StereoUiDetectFullscreenSprite = false;
+		bool StereoUiSecondLayerSelector1 = false;
+		bool StereoUiSecondLayerSelector2 = false;
+		bool StereoUiSecondLayerSelector3 = false;
+		bool StereoUiSecondLayerSelector4 = false;
+		bool StereoUiSecondLayerSelector5 = false;
+		bool StereoRejectTfxDecal = false;
+		bool StereoRequireFeedbackLoopAny = false;
+		bool StereoRejectFeedbackLoopAny = false;
+		bool StereoRequireFeedbackLoopShader = false;
+		bool StereoRejectFeedbackLoopShader = false;
+		bool StereoRequireFeedbackLoopDrawUsesTarget = false;
+		bool StereoRejectFeedbackLoopDrawUsesTarget = false;
+		bool StereoRequireFeedbackLoopTexIsRt = false;
+		bool StereoRejectFeedbackLoopTexIsRt = false;
+		bool StereoRequireFeedbackLoopSourceFromTarget = false;
+		bool StereoRejectFeedbackLoopSourceFromTarget = false;
+		bool StereoRequireFeedbackLoopInTargetDraw = false;
+		bool StereoRejectFeedbackLoopInTargetDraw = false;
+		bool StereoRequireFeedbackLoopTempZ = false;
+		bool StereoRejectFeedbackLoopTempZ = false;
+		bool StereoRequireFeedbackLoopOverlapDrawRange = false;
+		bool StereoRejectFeedbackLoopOverlapDrawRange = false;
+		bool StereoFeedbackLoopDisableStereo = false;
+		bool StereoFeedbackLoopSourceFromTargetOnly = false;
+		bool StereoSbsRemapMono = false;
+		int StereoSbsRemapFix = 3;
+		int StereoFeedbackLoopFix = 0;
 
 		u16 SWExtraThreads = 2;
 		u16 SWExtraThreadsHeight = 4;

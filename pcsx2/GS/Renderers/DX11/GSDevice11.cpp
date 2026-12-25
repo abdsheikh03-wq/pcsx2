@@ -1376,25 +1376,51 @@ bool GSDevice11::SetGPUPipelineStatisticsEnabled(bool enabled)
 
 void GSDevice11::DrawPrimitive()
 {
+	DrawPrimitive(1);
+}
+
+void GSDevice11::DrawPrimitive(u32 instance_count)
+{
 	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
 	PSUpdateShaderState(true, true);
-	m_ctx->Draw(m_vertex.count, m_vertex.start);
+	if (instance_count > 1)
+		m_ctx->DrawInstanced(m_vertex.count, instance_count, m_vertex.start, 0);
+	else
+		m_ctx->Draw(m_vertex.count, m_vertex.start);
 }
 
 void GSDevice11::DrawIndexedPrimitive()
 {
-	DrawIndexedPrimitive(0, m_index.count);
+	DrawIndexedPrimitive(1);
+}
+
+void GSDevice11::DrawIndexedPrimitive(u32 instance_count)
+{
+	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
+	PSUpdateShaderState(true, true);
+	if (instance_count > 1)
+		m_ctx->DrawIndexedInstanced(m_index.count, instance_count, m_index.start, m_vertex.start, 0);
+	else
+		m_ctx->DrawIndexed(m_index.count, m_index.start, m_vertex.start);
 }
 
 void GSDevice11::DrawIndexedPrimitive(int offset, int count)
 {
+	DrawIndexedPrimitive(offset, count, 1);
+}
+
+void GSDevice11::DrawIndexedPrimitive(int offset, int count, u32 instance_count)
+{
 	pxAssert(offset + count <= (int)m_index.count);
 	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
 	PSUpdateShaderState(true, true);
-	m_ctx->DrawIndexed(count, m_index.start + offset, m_vertex.start);
+	if (instance_count > 1)
+		m_ctx->DrawIndexedInstanced(count, instance_count, m_index.start + offset, m_vertex.start, 0);
+	else
+		m_ctx->DrawIndexed(count, m_index.start + offset, m_vertex.start);
 }
 
-void GSDevice11::DrawIndexedPrimitiveVSExpand(int offset, int count, bool vs_indexing, int vs_indexing_expansion)
+void GSDevice11::DrawIndexedPrimitiveVSExpand(int offset, int count, bool vs_indexing, int vs_indexing_expansion, u32 instance_count)
 {
 	pxAssert(offset + count <= (int)m_index.count);
 
@@ -1403,12 +1429,12 @@ void GSDevice11::DrawIndexedPrimitiveVSExpand(int offset, int count, bool vs_ind
 	if (vs_indexing)
 	{
 		VSSetPushConstants(m_vertex.start, m_index.start + offset);
-		m_ctx->Draw(count * vs_indexing_expansion, 0);
+		m_ctx->DrawInstanced(count * vs_indexing_expansion, instance_count, 0, 0);
 	}
 	else
 	{
 		VSSetPushConstants(m_vertex.start);
-		m_ctx->DrawIndexed(count, m_index.start + offset, 0);
+		m_ctx->DrawIndexedInstanced(count, instance_count, m_index.start + offset, 0, 0);
 	}
 }
 
@@ -1418,11 +1444,11 @@ void GSDevice11::Draw(const GSHWDrawConfig& config, int offset, int count)
 	{
 		const bool vs_indexing = config.vs.UseVSExpandIndexBuffer();
 		const u32 vs_indexing_expansion = GetExpansionFactor(config.vs.expand);
-		DrawIndexedPrimitiveVSExpand(offset, count, vs_indexing, vs_indexing_expansion);
+		DrawIndexedPrimitiveVSExpand(offset, count, vs_indexing, vs_indexing_expansion, config.instance_count);
 	}
 	else
 	{
-		DrawIndexedPrimitive(offset, count);
+		DrawIndexedPrimitive(offset, count, config.instance_count);
 	}
 }
 
@@ -1921,14 +1947,20 @@ void GSDevice11::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, 
 	{
 		// 2nd output is enabled and selected. Copy it to destination so we can blend it with 1st output
 		// Note: value outside of dRect must contains the background color (c)
-		StretchRect(sTex[1], sRect[1], dTex, PMODE.SLBG ? dRect[2] : dRect[1], ShaderConvert::COPY, filter);
+		DrawMergeRect(sTex[1], sRect[1], dTex, PMODE.SLBG ? dRect[2] : dRect[1], filter,
+			[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+				StretchRect(sTex[1], src_rect, dTex, dst_rect, ShaderConvert::COPY, filter);
+			});
 	}
 
 	// Save 2nd output
 	if (feedback_write_2)
 	{
-		DoStretchRect(dTex, full_r, sTex[2], dRect[2], GetConvertShader(ShaderConvert::YUV),
-			m_merge.cb.get(), nullptr, filter);
+		DrawMergeRect(dTex, full_r, sTex[2], dRect[2], filter,
+			[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+				DoStretchRect(dTex, src_rect, sTex[2], dst_rect, GetConvertShader(ShaderConvert::YUV),
+					m_merge.cb.get(), nullptr, filter);
+			});
 	}
 
 	// Restore background color to process the normal merge
@@ -1938,13 +1970,19 @@ void GSDevice11::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, 
 	if (sTex[0])
 	{
 		// 1st output is enabled. It must be blended
-		DoStretchRect(sTex[0], sRect[0], dTex, dRect[0], m_merge.ps[PMODE.MMOD].get(), m_merge.cb.get(), m_merge.bs.get(), filter);
+		DrawMergeRect(sTex[0], sRect[0], dTex, dRect[0], filter,
+			[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+				DoStretchRect(sTex[0], src_rect, dTex, dst_rect, m_merge.ps[PMODE.MMOD].get(), m_merge.cb.get(), m_merge.bs.get(), filter);
+			});
 	}
 
 	if (feedback_write_1)
 	{
-		DoStretchRect(dTex, full_r, sTex[2], dRect[2], GetConvertShader(ShaderConvert::YUV),
-			m_merge.cb.get(), nullptr, filter);
+		DrawMergeRect(dTex, full_r, sTex[2], dRect[2], filter,
+			[&](const GSVector4& src_rect, const GSVector4& dst_rect) {
+				DoStretchRect(dTex, src_rect, sTex[2], dst_rect, GetConvertShader(ShaderConvert::YUV),
+					m_merge.cb.get(), nullptr, filter);
+			});
 	}
 }
 

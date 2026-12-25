@@ -671,6 +671,23 @@ const char* Pcsx2Config::GSOptions::CaptureContainers[] = {
 	nullptr};
 const char* Pcsx2Config::GSOptions::DEFAULT_CAPTURE_CONTAINER = "mp4";
 
+const char* Pcsx2Config::GSOptions::StereoModeNames[(size_t)GSStereoMode::Count + 1] = {
+	"Off",
+	"Half SBS (Side-by-Side)",
+	"Full SBS (Side-by-Side)",
+	"Half TAB (Top-and-Bottom)",
+	"Full TAB (Top-and-Bottom)",
+	nullptr};
+
+const char* Pcsx2Config::GSOptions::StereoDebugActionNames[(size_t)GSStereoDebugAction::Count + 1] = {
+	"None", "Skip", "Mono", "Stereo", "SBS Remap", "UI", nullptr};
+
+const char* Pcsx2Config::GSOptions::StereoDominantEyeNames[(size_t)GSStereoDominantEye::Count + 1] = {
+	"No (default)",
+	"Left",
+	"Right",
+	nullptr};
+
 const char* Pcsx2Config::AchievementsOptions::OverlayPositionNames[(size_t)AchievementOverlayPosition::MaxCount + 1] = {
 	"TopLeft",
 	"TopCenter",
@@ -901,6 +918,266 @@ bool Pcsx2Config::GSOptions::OptionsAreEqual(const GSOptions& right) const
 		OpEqu(VideoCaptureHeight) &&
 		OpEqu(AudioCaptureBitrate) &&
 
+		OpEqu(StereoPackedEnable) &&
+		OpEqu(StereoPackedIntegerReads) &&
+		OpEqu(StereoPackedEffectDepthFix) &&
+		OpEqu(StereoPackedMonoFullscreen) &&
+		OpEqu(StereoProjectionDepth) &&
+		OpEqu(StereoMode) &&
+		OpEqu(StereoDebugAction) &&
+		OpEqu(StereoDominantEye) &&
+		OpEqu(StereoSeparation) &&
+		OpEqu(StereoConvergence) &&
+		OpEqu(StereoConvergenceCycleValues) &&
+		OpEqu(StereoUiDepth) &&
+		OpEqu(StereoUiSecondLayerDepth) &&
+		OpEqu(StereoUiDetectMode) &&
+		OpEqu(StereoUiDetectThreshold) &&
+		OpEqu(StereoSwapEyes) &&
+		OpEqu(StereoDisableCorrectSbsFramebufferSize) &&
+		OpEqu(StereoRequireTextureDisplayBuffer2) &&
+		OpEqu(StereoRejectTextureDisplayBuffer2) &&
+		OpEqu(StereoRequirePrimTme) &&
+		OpEqu(StereoRejectPrimTme) &&
+		OpEqu(StereoRequirePrimFst) &&
+		OpEqu(StereoRejectPrimFst) &&
+		OpEqu(StereoRequirePrimAbe) &&
+		OpEqu(StereoRejectPrimAbe) &&
+		OpEqu(StereoRequirePrimFge) &&
+		OpEqu(StereoRejectPrimFge) &&
+		OpEqu(StereoRequirePrimIip) &&
+		OpEqu(StereoRejectPrimIip) &&
+		OpEqu(StereoRequirePrimAa1) &&
+		OpEqu(StereoRejectPrimAa1) &&
+		OpEqu(StereoRequirePrimCtxt) &&
+		OpEqu(StereoRejectPrimCtxt) &&
+		OpEqu(StereoRequirePrimFix) &&
+		OpEqu(StereoRejectPrimFix) &&
+		OpEqu(StereoRequirePrimClassPoint) &&
+		OpEqu(StereoRejectPrimClassPoint) &&
+		OpEqu(StereoRequirePrimClassLine) &&
+		OpEqu(StereoRejectPrimClassLine) &&
+		OpEqu(StereoRequirePrimClassTriangle) &&
+		OpEqu(StereoRejectPrimClassTriangle) &&
+		OpEqu(StereoRequirePrimClassSprite) &&
+		OpEqu(StereoRejectPrimClassSprite) &&
+		OpEqu(StereoRequireTfxModeModulate) &&
+		OpEqu(StereoRequireTfxModeDecal) &&
+		OpEqu(StereoRejectTfxModeDecal) &&
+		OpEqu(StereoRequireTfxModeHighlight) &&
+		OpEqu(StereoRequireTfxModeHighlight2) &&
+		OpEqu(StereoRejectNonPositiveZ) &&
+		OpEqu(StereoRejectSmallZRange) &&
+		OpEqu(StereoCloseDepthFix) &&
+		OpEqu(StereoSkyFix) &&
+		OpEqu(StereoRejectSpriteBlit) &&
+		OpEqu(StereoRejectConstantColor) &&
+		OpEqu(StereoRejectScalingDraw) &&
+		OpEqu(StereoRejectSbsInput) &&
+		OpEqu(StereoRejectTabInput) &&
+		OpEqu(StereoRequireDisplayBuffer1) &&
+		OpEqu(StereoRequireDisplayBuffer2) &&
+		OpEqu(StereoFixStencilShadows1) &&
+		OpEqu(StereoFixStencilShadows2) &&
+		OpEqu(StereoFixStencilShadows3) &&
+		OpEqu(StereoFixStencilShadows4) &&
+		OpEqu(StereoRequirePerspectiveUV) &&
+		OpEqu(StereoRequireZVaries) &&
+		OpEqu(StereoRequireDepthActive) &&
+		OpEqu(StereoRejectSprites) &&
+		OpEqu(StereoRequireTextureMapping) &&
+		OpEqu(StereoRequireAlphaBlend) &&
+		OpEqu(StereoRequireAlphaTest) &&
+		OpEqu(StereoRequireUvVaries) &&
+		OpEqu(StereoRequireColorVaries) &&
+		OpEqu(StereoRequireFog) &&
+		OpEqu(StereoStencilRequireDate) &&
+		OpEqu(StereoStencilRequireDatm) &&
+		OpEqu(StereoStencilRequireAfailZbOnly) &&
+		OpEqu(StereoStencilRequireAfailNotKeep) &&
+		OpEqu(StereoStencilRequireZWrite) &&
+		OpEqu(StereoStencilRequireZTest) &&
+		OpEqu(StereoStencilRequireZTestGequal) &&
+		OpEqu(StereoStencilRequireFbMask) &&
+		OpEqu(StereoStencilRequireFbMaskFull) &&
+		OpEqu(StereoStencilRequireTexIsFb) &&
+		OpEqu(StereoRejectFullscreenDraw) &&
+		OpEqu(StereoRejectFullscreenScissor) &&
+		OpEqu(StereoRejectFullCover) &&
+		OpEqu(StereoRejectSpriteNoGaps) &&
+		OpEqu(StereoRejectTexIsFb) &&
+		OpEqu(StereoRejectFeedbackLoop) &&
+		OpEqu(StereoRejectRtaCorrection) &&
+		OpEqu(StereoUniversalRejectRtaSourceCorrection) &&
+		OpEqu(StereoUniversalRejectColclipHw) &&
+		OpEqu(StereoUniversalRejectColclip) &&
+		OpEqu(StereoUniversalRejectBlendMix) &&
+		OpEqu(StereoUniversalRejectPabe) &&
+		OpEqu(StereoUniversalRejectFbMask) &&
+		OpEqu(StereoUniversalRejectTexIsFb) &&
+		OpEqu(StereoUniversalRejectNoColor) &&
+		OpEqu(StereoUniversalRejectNoColor1) &&
+		OpEqu(StereoUniversalRejectAemFmt) &&
+		OpEqu(StereoUniversalRejectPalFmt) &&
+		OpEqu(StereoUniversalRejectDstFmt) &&
+		OpEqu(StereoUniversalRejectDepthFmt) &&
+		OpEqu(StereoUniversalRejectAem) &&
+		OpEqu(StereoUniversalRejectFba) &&
+		OpEqu(StereoUniversalRejectFog) &&
+		OpEqu(StereoUniversalRejectIip) &&
+		OpEqu(StereoUniversalRejectDate) &&
+		OpEqu(StereoUniversalRejectAtst) &&
+		OpEqu(StereoUniversalRejectAfail) &&
+		OpEqu(StereoUniversalRejectFst) &&
+		OpEqu(StereoUniversalRejectTfx) &&
+		OpEqu(StereoUniversalRejectTcc) &&
+		OpEqu(StereoUniversalRejectWms) &&
+		OpEqu(StereoUniversalRejectWmt) &&
+		OpEqu(StereoUniversalRejectAdjs) &&
+		OpEqu(StereoUniversalRejectAdjt) &&
+		OpEqu(StereoUniversalRejectLtf) &&
+		OpEqu(StereoUniversalRejectShuffle) &&
+		OpEqu(StereoUniversalRejectShuffleSame) &&
+		OpEqu(StereoUniversalRejectReal16Src) &&
+		OpEqu(StereoUniversalRejectProcessBa) &&
+		OpEqu(StereoUniversalRejectProcessRg) &&
+		OpEqu(StereoUniversalRejectShuffleAcross) &&
+		OpEqu(StereoUniversalRejectWriteRg) &&
+		OpEqu(StereoUniversalRejectBlendA) &&
+		OpEqu(StereoUniversalRejectBlendB) &&
+		OpEqu(StereoUniversalRejectBlendC) &&
+		OpEqu(StereoUniversalRejectBlendD) &&
+		OpEqu(StereoUniversalRejectFixedOneA) &&
+		OpEqu(StereoUniversalRejectBlendHw) &&
+		OpEqu(StereoUniversalRejectAMasked) &&
+		OpEqu(StereoUniversalRejectRoundInv) &&
+		OpEqu(StereoUniversalRejectChannel) &&
+		OpEqu(StereoUniversalRejectChannelFb) &&
+		OpEqu(StereoUniversalRejectDither) &&
+		OpEqu(StereoUniversalRejectDitherAdjust) &&
+		OpEqu(StereoUniversalRejectZClamp) &&
+		OpEqu(StereoUniversalRejectZFloor) &&
+		OpEqu(StereoUniversalRejectTCOffsetHack) &&
+		OpEqu(StereoUniversalRejectUrbanChaosHle) &&
+		OpEqu(StereoUniversalRejectTalesOfAbyssHle) &&
+		OpEqu(StereoUniversalRejectAutomaticLod) &&
+		OpEqu(StereoUniversalRejectManualLod) &&
+		OpEqu(StereoUniversalRejectPointSampler) &&
+		OpEqu(StereoUniversalRejectRegionRect) &&
+		OpEqu(StereoUniversalRejectScanmask) &&
+		OpEqu(StereoRequireRtaCorrection) &&
+		OpEqu(StereoUniversalRequireRtaSourceCorrection) &&
+		OpEqu(StereoUniversalRequireColclipHw) &&
+		OpEqu(StereoUniversalRequireColclip) &&
+		OpEqu(StereoUniversalRequireBlendMix) &&
+		OpEqu(StereoUniversalRequirePabe) &&
+		OpEqu(StereoUniversalRequireFbMask) &&
+		OpEqu(StereoUniversalRequireTexIsFb) &&
+		OpEqu(StereoUniversalRequireNoColor) &&
+		OpEqu(StereoUniversalRequireNoColor1) &&
+		OpEqu(StereoUniversalRequireAemFmt) &&
+		OpEqu(StereoUniversalRequirePalFmt) &&
+		OpEqu(StereoUniversalRequireDstFmt) &&
+		OpEqu(StereoUniversalRequireDepthFmt) &&
+		OpEqu(StereoUniversalRequireAem) &&
+		OpEqu(StereoUniversalRequireFba) &&
+		OpEqu(StereoUniversalRequireFog) &&
+		OpEqu(StereoUniversalRequireIip) &&
+		OpEqu(StereoUniversalRequireDate) &&
+		OpEqu(StereoUniversalRequireAtst) &&
+		OpEqu(StereoUniversalRequireAfail) &&
+		OpEqu(StereoUniversalRequireFst) &&
+		OpEqu(StereoUniversalRequireTfx) &&
+		OpEqu(StereoUniversalRequireTcc) &&
+		OpEqu(StereoUniversalRequireWms) &&
+		OpEqu(StereoUniversalRequireWmt) &&
+		OpEqu(StereoUniversalRequireAdjs) &&
+		OpEqu(StereoUniversalRequireAdjt) &&
+		OpEqu(StereoUniversalRequireLtf) &&
+		OpEqu(StereoUniversalRequireShuffle) &&
+		OpEqu(StereoUniversalRequireShuffleSame) &&
+		OpEqu(StereoUniversalRequireReal16Src) &&
+		OpEqu(StereoUniversalRequireProcessBa) &&
+		OpEqu(StereoUniversalRequireProcessRg) &&
+		OpEqu(StereoUniversalRequireShuffleAcross) &&
+		OpEqu(StereoUniversalRequireWriteRg) &&
+		OpEqu(StereoUniversalRequireBlendA) &&
+		OpEqu(StereoUniversalRequireBlendB) &&
+		OpEqu(StereoUniversalRequireBlendC) &&
+		OpEqu(StereoUniversalRequireBlendD) &&
+		OpEqu(StereoUniversalRequireFixedOneA) &&
+		OpEqu(StereoUniversalRequireBlendHw) &&
+		OpEqu(StereoUniversalRequireAMasked) &&
+		OpEqu(StereoUniversalRequireRoundInv) &&
+		OpEqu(StereoUniversalRequireChannel) &&
+		OpEqu(StereoUniversalRequireChannelFb) &&
+		OpEqu(StereoUniversalRequireDither) &&
+		OpEqu(StereoUniversalRequireDitherAdjust) &&
+		OpEqu(StereoUniversalRequireZClamp) &&
+		OpEqu(StereoUniversalRequireZFloor) &&
+		OpEqu(StereoUniversalRequireTCOffsetHack) &&
+		OpEqu(StereoUniversalRequireUrbanChaosHle) &&
+		OpEqu(StereoUniversalRequireTalesOfAbyssHle) &&
+		OpEqu(StereoUniversalRequireAutomaticLod) &&
+		OpEqu(StereoUniversalRequireManualLod) &&
+		OpEqu(StereoUniversalRequirePointSampler) &&
+		OpEqu(StereoUniversalRequireRegionRect) &&
+		OpEqu(StereoUniversalRequireScanmask) &&
+		OpEqu(StereoUniversalRequireAlphaBlend) &&
+		OpEqu(StereoUniversalRequireAlphaTest) &&
+		OpEqu(StereoUniversalRequireDatm) &&
+		OpEqu(StereoUniversalRequireZTest) &&
+		OpEqu(StereoUniversalRequireZWrite) &&
+		OpEqu(StereoUniversalRequireZTestAlways) &&
+		OpEqu(StereoUniversalRequireZTestNever) &&
+		OpEqu(StereoUniversalRequireAa1) &&
+		OpEqu(StereoUniversalRequireChannelShuffle) &&
+		OpEqu(StereoUniversalRequireTextureShuffle) &&
+		OpEqu(StereoUniversalRequireFullscreenShuffle) &&
+		OpEqu(StereoUniversalRequirePoints) &&
+		OpEqu(StereoUniversalRequireLines) &&
+		OpEqu(StereoUniversalRequireTriangles) &&
+		OpEqu(StereoUniversalRequireSprites) &&
+		OpEqu(StereoUniversalRequireFixedQ) &&
+		OpEqu(StereoUniversalRequireFixedZ) &&
+		OpEqu(StereoUniversalRequireConstantColor) &&
+		OpEqu(StereoRejectScanmask) &&
+		OpEqu(StereoRejectRegionRect) &&
+		OpEqu(StereoRejectFst) &&
+		OpEqu(StereoRejectFixedQ) &&
+		OpEqu(StereoRejectZTestAlways) &&
+		OpEqu(StereoUiDetectSkyDepth) &&
+		OpEqu(StereoUiDetectFst) &&
+		OpEqu(StereoUiDetectFullscreenDrawArea) &&
+		OpEqu(StereoUiDetectFullscreenSprite) &&
+		OpEqu(StereoUiSecondLayerSelector1) &&
+		OpEqu(StereoUiSecondLayerSelector2) &&
+		OpEqu(StereoUiSecondLayerSelector3) &&
+		OpEqu(StereoUiSecondLayerSelector4) &&
+		OpEqu(StereoUiSecondLayerSelector5) &&
+		OpEqu(StereoRejectTfxDecal) &&
+		OpEqu(StereoRequireFeedbackLoopAny) &&
+		OpEqu(StereoRejectFeedbackLoopAny) &&
+		OpEqu(StereoRequireFeedbackLoopShader) &&
+		OpEqu(StereoRejectFeedbackLoopShader) &&
+		OpEqu(StereoRequireFeedbackLoopDrawUsesTarget) &&
+		OpEqu(StereoRejectFeedbackLoopDrawUsesTarget) &&
+		OpEqu(StereoRequireFeedbackLoopTexIsRt) &&
+		OpEqu(StereoRejectFeedbackLoopTexIsRt) &&
+		OpEqu(StereoRequireFeedbackLoopSourceFromTarget) &&
+		OpEqu(StereoRejectFeedbackLoopSourceFromTarget) &&
+		OpEqu(StereoRequireFeedbackLoopInTargetDraw) &&
+		OpEqu(StereoRejectFeedbackLoopInTargetDraw) &&
+		OpEqu(StereoRequireFeedbackLoopTempZ) &&
+		OpEqu(StereoRejectFeedbackLoopTempZ) &&
+		OpEqu(StereoRequireFeedbackLoopOverlapDrawRange) &&
+		OpEqu(StereoRejectFeedbackLoopOverlapDrawRange) &&
+		OpEqu(StereoFeedbackLoopDisableStereo) &&
+		OpEqu(StereoFeedbackLoopSourceFromTargetOnly) &&
+		OpEqu(StereoSbsRemapMono) &&
+		OpEqu(StereoSbsRemapFix) &&
+		OpEqu(StereoFeedbackLoopFix) &&
+
 		OpEqu(Adapter) &&
 
 		OpEqu(HWDumpDirectory) &&
@@ -1129,6 +1406,266 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapEntry(SWDumpDirectory);
 	if (!SWDumpDirectory.empty() && !Path::IsAbsolute(SWDumpDirectory))
 		SWDumpDirectory = Path::Combine(EmuFolders::DataRoot, SWDumpDirectory);
+
+	SettingsWrapEntry(StereoPackedEnable);
+	SettingsWrapEntry(StereoPackedIntegerReads);
+	SettingsWrapEntry(StereoPackedEffectDepthFix);
+	SettingsWrapEntry(StereoPackedMonoFullscreen);
+	SettingsWrapEntry(StereoProjectionDepth);
+	SettingsWrapEnumEx(StereoMode, "StereoMode", StereoModeNames);
+	SettingsWrapEnumEx(StereoDebugAction, "StereoDebugAction", StereoDebugActionNames);
+	SettingsWrapEnumEx(StereoDominantEye, "StereoDominantEye", StereoDominantEyeNames);
+	SettingsWrapEntry(StereoSeparation);
+	SettingsWrapEntry(StereoConvergence);
+	SettingsWrapEntry(StereoConvergenceCycleValues);
+	SettingsWrapEntry(StereoUiDepth);
+	SettingsWrapEntry(StereoUiSecondLayerDepth);
+	SettingsWrapEntry(StereoUiDetectMode);
+	SettingsWrapEntry(StereoUiDetectThreshold);
+	SettingsWrapEntry(StereoSwapEyes);
+	SettingsWrapEntry(StereoDisableCorrectSbsFramebufferSize);
+	SettingsWrapEntry(StereoRequireTextureDisplayBuffer2);
+	SettingsWrapEntry(StereoRejectTextureDisplayBuffer2);
+	SettingsWrapEntry(StereoRequirePrimTme);
+	SettingsWrapEntry(StereoRejectPrimTme);
+	SettingsWrapEntry(StereoRequirePrimFst);
+	SettingsWrapEntry(StereoRejectPrimFst);
+	SettingsWrapEntry(StereoRequirePrimAbe);
+	SettingsWrapEntry(StereoRejectPrimAbe);
+	SettingsWrapEntry(StereoRequirePrimFge);
+	SettingsWrapEntry(StereoRejectPrimFge);
+	SettingsWrapEntry(StereoRequirePrimIip);
+	SettingsWrapEntry(StereoRejectPrimIip);
+	SettingsWrapEntry(StereoRequirePrimAa1);
+	SettingsWrapEntry(StereoRejectPrimAa1);
+	SettingsWrapEntry(StereoRequirePrimCtxt);
+	SettingsWrapEntry(StereoRejectPrimCtxt);
+	SettingsWrapEntry(StereoRequirePrimFix);
+	SettingsWrapEntry(StereoRejectPrimFix);
+	SettingsWrapEntry(StereoRequirePrimClassPoint);
+	SettingsWrapEntry(StereoRejectPrimClassPoint);
+	SettingsWrapEntry(StereoRequirePrimClassLine);
+	SettingsWrapEntry(StereoRejectPrimClassLine);
+	SettingsWrapEntry(StereoRequirePrimClassTriangle);
+	SettingsWrapEntry(StereoRejectPrimClassTriangle);
+	SettingsWrapEntry(StereoRequirePrimClassSprite);
+	SettingsWrapEntry(StereoRejectPrimClassSprite);
+	SettingsWrapEntry(StereoRequireTfxModeModulate);
+	SettingsWrapEntry(StereoRequireTfxModeDecal);
+	SettingsWrapEntry(StereoRejectTfxModeDecal);
+	SettingsWrapEntry(StereoRequireTfxModeHighlight);
+	SettingsWrapEntry(StereoRequireTfxModeHighlight2);
+	SettingsWrapEntry(StereoRejectNonPositiveZ);
+	SettingsWrapEntry(StereoRejectSmallZRange);
+	SettingsWrapEntry(StereoCloseDepthFix);
+	SettingsWrapEntry(StereoSkyFix);
+	SettingsWrapEntry(StereoRejectSpriteBlit);
+	SettingsWrapEntry(StereoRejectConstantColor);
+	SettingsWrapEntry(StereoRejectScalingDraw);
+	SettingsWrapEntry(StereoRejectSbsInput);
+	SettingsWrapEntry(StereoRejectTabInput);
+	SettingsWrapEntry(StereoRequireDisplayBuffer1);
+	SettingsWrapEntry(StereoRequireDisplayBuffer2);
+	SettingsWrapEntry(StereoFixStencilShadows1);
+	SettingsWrapEntry(StereoFixStencilShadows2);
+	SettingsWrapEntry(StereoFixStencilShadows3);
+	SettingsWrapEntry(StereoFixStencilShadows4);
+	SettingsWrapEntry(StereoRequirePerspectiveUV);
+	SettingsWrapEntry(StereoRequireZVaries);
+	SettingsWrapEntry(StereoRequireDepthActive);
+	SettingsWrapEntry(StereoRejectSprites);
+	SettingsWrapEntry(StereoRequireTextureMapping);
+	SettingsWrapEntry(StereoRequireAlphaBlend);
+	SettingsWrapEntry(StereoRequireAlphaTest);
+	SettingsWrapEntry(StereoRequireUvVaries);
+	SettingsWrapEntry(StereoRequireColorVaries);
+	SettingsWrapEntry(StereoRequireFog);
+	SettingsWrapEntry(StereoStencilRequireDate);
+	SettingsWrapEntry(StereoStencilRequireDatm);
+	SettingsWrapEntry(StereoStencilRequireAfailZbOnly);
+	SettingsWrapEntry(StereoStencilRequireAfailNotKeep);
+	SettingsWrapEntry(StereoStencilRequireZWrite);
+	SettingsWrapEntry(StereoStencilRequireZTest);
+	SettingsWrapEntry(StereoStencilRequireZTestGequal);
+	SettingsWrapEntry(StereoStencilRequireFbMask);
+	SettingsWrapEntry(StereoStencilRequireFbMaskFull);
+	SettingsWrapEntry(StereoStencilRequireTexIsFb);
+	SettingsWrapEntry(StereoRejectFullscreenDraw);
+	SettingsWrapEntry(StereoRejectFullscreenScissor);
+	SettingsWrapEntry(StereoRejectFullCover);
+	SettingsWrapEntry(StereoRejectSpriteNoGaps);
+	SettingsWrapEntry(StereoRejectTexIsFb);
+	SettingsWrapEntry(StereoRejectFeedbackLoop);
+	SettingsWrapEntry(StereoRejectRtaCorrection);
+	SettingsWrapEntry(StereoUniversalRejectRtaSourceCorrection);
+	SettingsWrapEntry(StereoUniversalRejectColclipHw);
+	SettingsWrapEntry(StereoUniversalRejectColclip);
+	SettingsWrapEntry(StereoUniversalRejectBlendMix);
+	SettingsWrapEntry(StereoUniversalRejectPabe);
+	SettingsWrapEntry(StereoUniversalRejectFbMask);
+	SettingsWrapEntry(StereoUniversalRejectTexIsFb);
+	SettingsWrapEntry(StereoUniversalRejectNoColor);
+	SettingsWrapEntry(StereoUniversalRejectNoColor1);
+	SettingsWrapEntry(StereoUniversalRejectAemFmt);
+	SettingsWrapEntry(StereoUniversalRejectPalFmt);
+	SettingsWrapEntry(StereoUniversalRejectDstFmt);
+	SettingsWrapEntry(StereoUniversalRejectDepthFmt);
+	SettingsWrapEntry(StereoUniversalRejectAem);
+	SettingsWrapEntry(StereoUniversalRejectFba);
+	SettingsWrapEntry(StereoUniversalRejectFog);
+	SettingsWrapEntry(StereoUniversalRejectIip);
+	SettingsWrapEntry(StereoUniversalRejectDate);
+	SettingsWrapEntry(StereoUniversalRejectAtst);
+	SettingsWrapEntry(StereoUniversalRejectAfail);
+	SettingsWrapEntry(StereoUniversalRejectFst);
+	SettingsWrapEntry(StereoUniversalRejectTfx);
+	SettingsWrapEntry(StereoUniversalRejectTcc);
+	SettingsWrapEntry(StereoUniversalRejectWms);
+	SettingsWrapEntry(StereoUniversalRejectWmt);
+	SettingsWrapEntry(StereoUniversalRejectAdjs);
+	SettingsWrapEntry(StereoUniversalRejectAdjt);
+	SettingsWrapEntry(StereoUniversalRejectLtf);
+	SettingsWrapEntry(StereoUniversalRejectShuffle);
+	SettingsWrapEntry(StereoUniversalRejectShuffleSame);
+	SettingsWrapEntry(StereoUniversalRejectReal16Src);
+	SettingsWrapEntry(StereoUniversalRejectProcessBa);
+	SettingsWrapEntry(StereoUniversalRejectProcessRg);
+	SettingsWrapEntry(StereoUniversalRejectShuffleAcross);
+	SettingsWrapEntry(StereoUniversalRejectWriteRg);
+	SettingsWrapEntry(StereoUniversalRejectBlendA);
+	SettingsWrapEntry(StereoUniversalRejectBlendB);
+	SettingsWrapEntry(StereoUniversalRejectBlendC);
+	SettingsWrapEntry(StereoUniversalRejectBlendD);
+	SettingsWrapEntry(StereoUniversalRejectFixedOneA);
+	SettingsWrapEntry(StereoUniversalRejectBlendHw);
+	SettingsWrapEntry(StereoUniversalRejectAMasked);
+	SettingsWrapEntry(StereoUniversalRejectRoundInv);
+	SettingsWrapEntry(StereoUniversalRejectChannel);
+	SettingsWrapEntry(StereoUniversalRejectChannelFb);
+	SettingsWrapEntry(StereoUniversalRejectDither);
+	SettingsWrapEntry(StereoUniversalRejectDitherAdjust);
+	SettingsWrapEntry(StereoUniversalRejectZClamp);
+	SettingsWrapEntry(StereoUniversalRejectZFloor);
+	SettingsWrapEntry(StereoUniversalRejectTCOffsetHack);
+	SettingsWrapEntry(StereoUniversalRejectUrbanChaosHle);
+	SettingsWrapEntry(StereoUniversalRejectTalesOfAbyssHle);
+	SettingsWrapEntry(StereoUniversalRejectAutomaticLod);
+	SettingsWrapEntry(StereoUniversalRejectManualLod);
+	SettingsWrapEntry(StereoUniversalRejectPointSampler);
+	SettingsWrapEntry(StereoUniversalRejectRegionRect);
+	SettingsWrapEntry(StereoUniversalRejectScanmask);
+	SettingsWrapEntry(StereoRequireRtaCorrection);
+	SettingsWrapEntry(StereoUniversalRequireRtaSourceCorrection);
+	SettingsWrapEntry(StereoUniversalRequireColclipHw);
+	SettingsWrapEntry(StereoUniversalRequireColclip);
+	SettingsWrapEntry(StereoUniversalRequireBlendMix);
+	SettingsWrapEntry(StereoUniversalRequirePabe);
+	SettingsWrapEntry(StereoUniversalRequireFbMask);
+	SettingsWrapEntry(StereoUniversalRequireTexIsFb);
+	SettingsWrapEntry(StereoUniversalRequireNoColor);
+	SettingsWrapEntry(StereoUniversalRequireNoColor1);
+	SettingsWrapEntry(StereoUniversalRequireAemFmt);
+	SettingsWrapEntry(StereoUniversalRequirePalFmt);
+	SettingsWrapEntry(StereoUniversalRequireDstFmt);
+	SettingsWrapEntry(StereoUniversalRequireDepthFmt);
+	SettingsWrapEntry(StereoUniversalRequireAem);
+	SettingsWrapEntry(StereoUniversalRequireFba);
+	SettingsWrapEntry(StereoUniversalRequireFog);
+	SettingsWrapEntry(StereoUniversalRequireIip);
+	SettingsWrapEntry(StereoUniversalRequireDate);
+	SettingsWrapEntry(StereoUniversalRequireAtst);
+	SettingsWrapEntry(StereoUniversalRequireAfail);
+	SettingsWrapEntry(StereoUniversalRequireFst);
+	SettingsWrapEntry(StereoUniversalRequireTfx);
+	SettingsWrapEntry(StereoUniversalRequireTcc);
+	SettingsWrapEntry(StereoUniversalRequireWms);
+	SettingsWrapEntry(StereoUniversalRequireWmt);
+	SettingsWrapEntry(StereoUniversalRequireAdjs);
+	SettingsWrapEntry(StereoUniversalRequireAdjt);
+	SettingsWrapEntry(StereoUniversalRequireLtf);
+	SettingsWrapEntry(StereoUniversalRequireShuffle);
+	SettingsWrapEntry(StereoUniversalRequireShuffleSame);
+	SettingsWrapEntry(StereoUniversalRequireReal16Src);
+	SettingsWrapEntry(StereoUniversalRequireProcessBa);
+	SettingsWrapEntry(StereoUniversalRequireProcessRg);
+	SettingsWrapEntry(StereoUniversalRequireShuffleAcross);
+	SettingsWrapEntry(StereoUniversalRequireWriteRg);
+	SettingsWrapEntry(StereoUniversalRequireBlendA);
+	SettingsWrapEntry(StereoUniversalRequireBlendB);
+	SettingsWrapEntry(StereoUniversalRequireBlendC);
+	SettingsWrapEntry(StereoUniversalRequireBlendD);
+	SettingsWrapEntry(StereoUniversalRequireFixedOneA);
+	SettingsWrapEntry(StereoUniversalRequireBlendHw);
+	SettingsWrapEntry(StereoUniversalRequireAMasked);
+	SettingsWrapEntry(StereoUniversalRequireRoundInv);
+	SettingsWrapEntry(StereoUniversalRequireChannel);
+	SettingsWrapEntry(StereoUniversalRequireChannelFb);
+	SettingsWrapEntry(StereoUniversalRequireDither);
+	SettingsWrapEntry(StereoUniversalRequireDitherAdjust);
+	SettingsWrapEntry(StereoUniversalRequireZClamp);
+	SettingsWrapEntry(StereoUniversalRequireZFloor);
+	SettingsWrapEntry(StereoUniversalRequireTCOffsetHack);
+	SettingsWrapEntry(StereoUniversalRequireUrbanChaosHle);
+	SettingsWrapEntry(StereoUniversalRequireTalesOfAbyssHle);
+	SettingsWrapEntry(StereoUniversalRequireAutomaticLod);
+	SettingsWrapEntry(StereoUniversalRequireManualLod);
+	SettingsWrapEntry(StereoUniversalRequirePointSampler);
+	SettingsWrapEntry(StereoUniversalRequireRegionRect);
+	SettingsWrapEntry(StereoUniversalRequireScanmask);
+	SettingsWrapEntry(StereoUniversalRequireAlphaBlend);
+	SettingsWrapEntry(StereoUniversalRequireAlphaTest);
+	SettingsWrapEntry(StereoUniversalRequireDatm);
+	SettingsWrapEntry(StereoUniversalRequireZTest);
+	SettingsWrapEntry(StereoUniversalRequireZWrite);
+	SettingsWrapEntry(StereoUniversalRequireZTestAlways);
+	SettingsWrapEntry(StereoUniversalRequireZTestNever);
+	SettingsWrapEntry(StereoUniversalRequireAa1);
+	SettingsWrapEntry(StereoUniversalRequireChannelShuffle);
+	SettingsWrapEntry(StereoUniversalRequireTextureShuffle);
+	SettingsWrapEntry(StereoUniversalRequireFullscreenShuffle);
+	SettingsWrapEntry(StereoUniversalRequirePoints);
+	SettingsWrapEntry(StereoUniversalRequireLines);
+	SettingsWrapEntry(StereoUniversalRequireTriangles);
+	SettingsWrapEntry(StereoUniversalRequireSprites);
+	SettingsWrapEntry(StereoUniversalRequireFixedQ);
+	SettingsWrapEntry(StereoUniversalRequireFixedZ);
+	SettingsWrapEntry(StereoUniversalRequireConstantColor);
+	SettingsWrapEntry(StereoRejectScanmask);
+	SettingsWrapEntry(StereoRejectRegionRect);
+	SettingsWrapEntry(StereoRejectFst);
+	SettingsWrapEntry(StereoRejectFixedQ);
+	SettingsWrapEntry(StereoRejectZTestAlways);
+	SettingsWrapEntry(StereoUiDetectSkyDepth);
+	SettingsWrapEntry(StereoUiDetectFst);
+	SettingsWrapEntry(StereoUiDetectFullscreenDrawArea);
+	SettingsWrapEntry(StereoUiDetectFullscreenSprite);
+	SettingsWrapEntry(StereoUiSecondLayerSelector1);
+	SettingsWrapEntry(StereoUiSecondLayerSelector2);
+	SettingsWrapEntry(StereoUiSecondLayerSelector3);
+	SettingsWrapEntry(StereoUiSecondLayerSelector4);
+	SettingsWrapEntry(StereoUiSecondLayerSelector5);
+	SettingsWrapEntry(StereoRejectTfxDecal);
+	SettingsWrapEntry(StereoRequireFeedbackLoopAny);
+	SettingsWrapEntry(StereoRejectFeedbackLoopAny);
+	SettingsWrapEntry(StereoRequireFeedbackLoopShader);
+	SettingsWrapEntry(StereoRejectFeedbackLoopShader);
+	SettingsWrapEntry(StereoRequireFeedbackLoopDrawUsesTarget);
+	SettingsWrapEntry(StereoRejectFeedbackLoopDrawUsesTarget);
+	SettingsWrapEntry(StereoRequireFeedbackLoopTexIsRt);
+	SettingsWrapEntry(StereoRejectFeedbackLoopTexIsRt);
+	SettingsWrapEntry(StereoRequireFeedbackLoopSourceFromTarget);
+	SettingsWrapEntry(StereoRejectFeedbackLoopSourceFromTarget);
+	SettingsWrapEntry(StereoRequireFeedbackLoopInTargetDraw);
+	SettingsWrapEntry(StereoRejectFeedbackLoopInTargetDraw);
+	SettingsWrapEntry(StereoRequireFeedbackLoopTempZ);
+	SettingsWrapEntry(StereoRejectFeedbackLoopTempZ);
+	SettingsWrapEntry(StereoRequireFeedbackLoopOverlapDrawRange);
+	SettingsWrapEntry(StereoRejectFeedbackLoopOverlapDrawRange);
+	SettingsWrapEntry(StereoFeedbackLoopDisableStereo);
+	SettingsWrapEntry(StereoFeedbackLoopSourceFromTargetOnly);
+	SettingsWrapEntry(StereoSbsRemapMono);
+	SettingsWrapEntry(StereoSbsRemapFix);
+	SettingsWrapEntry(StereoFeedbackLoopFix);
 
 	// Sanity check: don't dump a bunch of crap in the current working directory.
 	if (DumpGSData && (HWDumpDirectory.empty() || SWDumpDirectory.empty()))

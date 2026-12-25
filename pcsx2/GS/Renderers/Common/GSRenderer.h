@@ -7,12 +7,42 @@
 #include <memory>
 #include <string>
 
+static __fi bool IsPackedStereoEnabled()
+{
+	return GSConfig.StereoPackedEnable && GSConfig.StereoMode != GSStereoMode::Off;
+}
+
+static __fi GSPackedStereo::Axis GetPackedStereoAxis()
+{
+	return IsPackedStereoEnabled() ? GSPackedStereo::Axis::Horizontal : GSPackedStereo::Axis::None;
+}
+
+static __fi GSVector2 GetStereoScaleVector2()
+{
+	if (GSConfig.StereoMode == GSStereoMode::Off || GSConfig.StereoDisableCorrectSbsFramebufferSize)
+		return GSVector2(1.0f, 1.0f);
+
+	return GSVector2(2.0f, 1.0f);
+}
+
+static __fi GSVector2 GetStereoScaleVector2(float scale)
+{
+	const GSVector2 stereo_scale = GetStereoScaleVector2();
+	return GSVector2(scale * stereo_scale.x, scale * stereo_scale.y);
+}
+
+static __fi GSVector4 GetStereoScaleVector4(float scale) {
+	const GSVector2 stereo_scale = GetStereoScaleVector2();
+	return GSVector4(scale * stereo_scale.x, scale * stereo_scale.y, scale * stereo_scale.x, scale * stereo_scale.y);
+}
+
 class GSRenderer : public GSState
 {
 private:
 	bool Merge(int field);
 	bool BeginPresentFrame(bool frame_skip);
 	void EndPresentFrame();
+	void PresentFrameTexture(GSTexture* current, const GSVector4i& src_rect, const GSVector4& src_uv, const GSVector4& draw_rect);
 
 	u64 m_shader_time_start = 0;
 	bool m_background_blurred = false;
